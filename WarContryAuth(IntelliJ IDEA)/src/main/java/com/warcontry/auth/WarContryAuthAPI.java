@@ -113,6 +113,60 @@ public class WarContryAuthAPI {
     }
 
     /**
+     * Génère un code pour vérifier une nouvelle IP d'un compte Minecraft déjà lié.
+     */
+    public static String createIpVerificationCode(
+            UUID minecraftUuid,
+            String minecraftUsername
+    ) throws IOException, InterruptedException {
+
+        JsonObject body = new JsonObject();
+        body.addProperty("minecraftUuid", minecraftUuid.toString());
+        body.addProperty("minecraftUsername", minecraftUsername);
+
+        JsonObject result = postMinecraftRequest(
+                "/minecraft-ip-verification-create",
+                body
+        );
+
+        if (!result.has("ok") || !result.get("ok").getAsBoolean()
+                || !result.has("code")) {
+            throw new IOException(
+                    result.has("error")
+                            ? result.get("error").getAsString()
+                            : "Impossible de générer le code de vérification IP."
+            );
+        }
+
+        return result.get("code").getAsString();
+    }
+
+    /**
+     * Vérifie si le code de validation de la nouvelle IP a été accepté sur le site.
+     */
+    public static JsonObject checkIpVerification(UUID minecraftUuid)
+            throws IOException, InterruptedException {
+
+        JsonObject body = new JsonObject();
+        body.addProperty("minecraftUuid", minecraftUuid.toString());
+
+        JsonObject result = postMinecraftRequest(
+                "/minecraft-ip-verification-check",
+                body
+        );
+
+        if (!result.has("ok") || !result.get("ok").getAsBoolean()) {
+            throw new IOException(
+                    result.has("error")
+                            ? result.get("error").getAsString()
+                            : "Erreur lors de la vérification de la nouvelle IP."
+            );
+        }
+
+        return result;
+    }
+    
+    /**
      * Authentifie un joueur avec son compte War Contry.
      */
     public static JsonObject authenticate(String username, String password)
