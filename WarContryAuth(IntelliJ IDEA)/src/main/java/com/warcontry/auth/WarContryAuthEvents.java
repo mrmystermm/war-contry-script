@@ -12,12 +12,10 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.network.PacketDistributor;
 import com.google.gson.JsonObject;
-import com.mojang.authlib.properties.Property;
-import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
-import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -25,6 +23,8 @@ import java.util.concurrent.CompletableFuture;
 
 @Mod.EventBusSubscriber(modid = WarContryAuth.MOD_ID)
 public class WarContryAuthEvents {
+
+    private static final Map<UUID, String> SKIN_CACHE = new ConcurrentHashMap<>();
 
     private static void setWarContryUsername(ServerPlayer player, com.google.gson.JsonObject response) {
         if (response == null || !response.has("account") || !response.get("account").isJsonObject()) return;
@@ -46,33 +46,27 @@ public class WarContryAuthEvents {
         }).thenAccept(result -> player.server.execute(() -> {
             if (player.isRemoved()) return;
             try {
-                var profile = player.getGameProfile();
-                profile.getProperties().removeAll("textures");
-
+                String skinUrl = "";
                 if (result.has("hasSkin") && result.get("hasSkin").getAsBoolean()
                         && result.has("skinUrl") && !result.get("skinUrl").isJsonNull()) {
-                    String skinUrl = result.get("skinUrl").getAsString();
-                    if (!skinUrl.startsWith("https://")) {
-                        throw new IllegalArgumentException("URL de skin non sécurisée.");
+                    skinUrl = result.get("skinUrl").getAsString();
+                    if (!skinUrl.startsWith("https://")
+                            || !skinUrl.contains("/storage/v1/object/public/minecraft-skins/")) {
+                        throw new IllegalArgumentException("URL de skin Supabase non sécurisée ou invalide.");
                     }
-                    JsonObject skin = new JsonObject();
-                    skin.addProperty("url", skinUrl);
-                    JsonObject textures = new JsonObject();
-                    textures.add("SKIN", skin);
-                    JsonObject payload = new JsonObject();
-                    payload.add("textures", textures);
-                    String encoded = Base64.getEncoder().encodeToString(
-                            payload.toString().getBytes(StandardCharsets.UTF_8)
-                    );
-                    profile.getProperties().put("textures", new Property("textures", encoded));
                 }
 
-                var playerList = player.server.getPlayerList();
-                playerList.broadcastAll(new ClientboundPlayerInfoRemovePacket(List.of(player.getUUID())));
-                playerList.broadcastAll(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(player)));
-                System.out.println("[War Contry Auth] Skin synchronisé pour " + player.getGameProfile().getName());
+                SKIN_CACHE.put(player.getUUID(), skinUrl);
+                WarContryAuthNetwork.CHANNEL.send(
+                        PacketDistributor.ALL.noArg(),
+                        new WarContryAuthSkinPacket(player.getUUID(), skinUrl)
+                );
+                System.out.println("[War Contry Auth] Skin transmis aux clients pour "
+                        + player.getGameProfile().getName()
+                        + (skinUrl.isEmpty() ? " (skin par défaut)" : " (skin personnalisé)"));
             } catch (Exception exception) {
-                System.err.println("[War Contry Auth] Erreur d'application du skin : " + exception.getMessage());
+                System.err.println("[War Contry Auth] Erreur de synchronisation du skin : "
+                        + exception.getMessage());
             }
         })).exceptionally(error -> {
             System.err.println("[War Contry Auth] Erreur de récupération du skin : " + error.getMessage());
@@ -134,6 +128,12 @@ public class WarContryAuthEvents {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
 
         WarContryAuthManager.unauthenticate(player.getUUID());
+        for (Map.Entry<UUID, String> entry : SKIN_CACHE.entrySet()) {
+            WarContryAuthNetwork.CHANNEL.send(
+                    PacketDistributor.PLAYER.with(() -> player),
+                    new WarContryAuthSkinPacket(entry.getKey(), entry.getValue())
+            );
+        }
         SocketAddress remoteAddress = player.connection.connection.getRemoteAddress();
         InetSocketAddress inetAddress = remoteAddress instanceof InetSocketAddress address ? address : null;
 
@@ -264,6 +264,11 @@ public class WarContryAuthEvents {
     public static void onPlayerLeave(PlayerEvent.PlayerLoggedOutEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         WarContryAuthManager.unauthenticate(player.getUUID());
+        SKIN_CACHE.remove(player.getUUID());
+        WarContryAuthNetwork.CHANNEL.send(
+                PacketDistributor.ALL.noArg(),
+                new WarContryAuthSkinPacket(player.getUUID(), "")
+        );
         System.out.println("[War Contry Auth] Déconnexion : " + player.getGameProfile().getName());
     }
 }
