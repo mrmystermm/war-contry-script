@@ -582,6 +582,45 @@ async function handle(request, env) {
       }, 200);
     }
 
+    if (route === "/minecraft-skin" && request.method === "POST") {
+      const suppliedSecret = request.headers.get("X-Minecraft-Link-Secret") || "";
+      if (!env.MINECRAFT_LINK_SECRET || String(env.MINECRAFT_LINK_SECRET).length < 32 ||
+          !suppliedSecret || await sha256(suppliedSecret) !== await sha256(String(env.MINECRAFT_LINK_SECRET))) {
+        return json({ ok: false, error: "Accès serveur refusé." }, 403, cors);
+      }
+      const data = await readJson(request);
+      const minecraftUuid = String(data.minecraftUuid || "").trim().toLowerCase();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(minecraftUuid)) {
+        return json({ ok: false, error: "UUID Minecraft invalide." }, 400, cors);
+      }
+      if (!await rateLimit(env, "minecraft-skin:" + minecraftUuid, 60, 60)) {
+        return json({ ok: false, error: "Trop de demandes de skin. Réessaie plus tard." }, 429, cors);
+      }
+      if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) {
+        return json({ ok: false, error: "Le stockage des skins n'est pas configuré." }, 503, cors);
+      }
+      const linked = await env.DB.prepare(
+        "SELECT account_id FROM minecraft_links WHERE minecraft_uuid = ?"
+      ).bind(minecraftUuid).first();
+      if (!linked) return json({ ok: true, linked: false, hasSkin: false, skinUrl: null }, 200, cors);
+
+      const base = String(env.SUPABASE_URL).replace(/\\/+$/, "");
+      const objectPath = encodeURIComponent(linked.account_id) + "/skin.png";
+      const publicUrl = base + "/storage/v1/object/public/minecraft-skins/" + objectPath;
+      const skinCheck = await fetch(publicUrl, { method: "HEAD" });
+      if (skinCheck.status === 404) {
+        return json({ ok: true, linked: true, hasSkin: false, skinUrl: null }, 200, cors);
+      }
+      if (!skinCheck.ok) {
+        return json({ ok: false, error: "Impossible de vérifier le skin sur le stockage." }, 502, cors);
+      }
+      return json({
+        ok: true,
+        linked: true,
+        hasSkin: true,
+        skinUrl: publicUrl + "?v=" + now()
+      }, 200, cors);
+    }
     if (route === "/minecraft-link-create" && request.method === "POST") {
       const suppliedSecret = request.headers.get("X-Minecraft-Link-Secret") || "";
       if (!env.MINECRAFT_LINK_SECRET || String(env.MINECRAFT_LINK_SECRET).length < 32 ||
