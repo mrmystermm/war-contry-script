@@ -175,11 +175,12 @@ public final class WarContryAuthCommands {
             case 10: return giveItem(player, "cosmos:nickel_sword", 1);
             case 11: return giveItem(player, "minecraft:beacon", 1);
             case 12: return giveMoney(player, 1200);
-            case 13:
+            case 13: {
                 ItemStack book = EnchantedBookItem.createForEnchantment(
                         new EnchantmentInstance(Enchantments.SILK_TOUCH, 1));
                 giveStack(player, book);
                 return true;
+            }
             case 14: return giveItem(player, "decorationx_christmas:gift_snowman_spawn_egg", 1);
             case 15: return giveItem(player, "tfmg:regular_engine", 1);
             case 16: return giveMoney(player, 2000);
