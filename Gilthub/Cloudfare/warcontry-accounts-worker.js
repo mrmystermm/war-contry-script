@@ -604,7 +604,7 @@ async function handle(request, env) {
       ).bind(minecraftUuid).first();
       if (!linked) return json({ ok: true, linked: false, hasSkin: false, skinUrl: null }, 200, cors);
 
-      const base = String(env.SUPABASE_URL).replace(/\\/+$/, "");
+      const base = String(env.SUPABASE_URL).replace(/\/+$/, "");
       const objectPath = encodeURIComponent(linked.account_id) + "/skin.png";
       const publicUrl = base + "/storage/v1/object/public/minecraft-skins/" + objectPath;
       const skinCheck = await fetch(publicUrl, { method: "HEAD" });
