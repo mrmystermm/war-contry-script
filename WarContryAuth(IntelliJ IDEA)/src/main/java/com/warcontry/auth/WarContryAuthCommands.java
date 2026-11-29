@@ -6,6 +6,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.EnchantedBookItem;
@@ -82,10 +83,15 @@ public final class WarContryAuthCommands {
                 String claimId = claim.has("id") ? claim.get("id").getAsString() : "";
                 int day = claim.has("day") ? claim.get("day").getAsInt() : 0;
                 if (claimId.isBlank()) continue;
+                if (wasAlreadyDelivered(player, "calendar:", claimId)) {
+                    acknowledgeCalendar(player, claimId);
+                    continue;
+                }
                 if (!deliverCalendarReward(player, day)) {
                     player.sendSystemMessage(Component.literal("§cLa récompense du jour " + day + " n'a pas pu être distribuée. Vérifie que tous les mods requis sont installés."));
                     continue;
                 }
+                rememberDelivered(player, "calendar:", claimId);
                 delivered++;
                 acknowledgeCalendar(player, claimId);
             }
@@ -132,10 +138,16 @@ public final class WarContryAuthCommands {
                 String rewardId = reward.has("id") ? reward.get("id").getAsString() : "";
                 String rewardKey = reward.has("reward_key") && !reward.get("reward_key").isJsonNull()
                         ? reward.get("reward_key").getAsString() : "";
-                if (rewardId.isBlank() || !deliverVoteReward(player, rewardKey)) {
+                if (rewardId.isBlank()) continue;
+                if (wasAlreadyDelivered(player, "vote:", rewardId)) {
+                    acknowledgeVote(player, rewardId);
+                    continue;
+                }
+                if (!deliverVoteReward(player, rewardKey)) {
                     player.sendSystemMessage(Component.literal("§cUne récompense (" + rewardKey + ") n'a pas pu être distribuée. Elle reste en attente."));
                     continue;
                 }
+                rememberDelivered(player, "vote:", rewardId);
                 delivered++;
                 acknowledgeVote(player, rewardId);
             }
@@ -248,6 +260,17 @@ public final class WarContryAuthCommands {
             System.err.println("[War Contry Auth] Impossible d'exécuter la commande money : " + exception.getMessage());
             return false;
         }
+    }
+
+    private static boolean wasAlreadyDelivered(ServerPlayer player, String type, String id) {
+        CompoundTag ledger = player.getPersistentData().getCompound("WarContryAuthDelivery");
+        return ledger.getBoolean(type + id);
+    }
+
+    private static void rememberDelivered(ServerPlayer player, String type, String id) {
+        CompoundTag ledger = player.getPersistentData().getCompound("WarContryAuthDelivery");
+        ledger.putBoolean(type + id, true);
+        player.getPersistentData().put("WarContryAuthDelivery", ledger);
     }
 
     private static void acknowledgeCalendar(ServerPlayer player, String claimId) {
