@@ -735,6 +735,28 @@ async function handle(request, env) {
       }
       return json({ ok: true, linked: { uuid: row.minecraft_uuid, username: row.minecraft_username, linkedAt: timestamp }, message: "Ton compte Minecraft est maintenant associé à ton compte War Contry." }, 200, cors);
     }
+    if (route === "/minecraft-ip-verification-redeem" && request.method === "POST") {
+      const account = await authenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: "Session expirée. Reconnecte-toi." }, 401, cors);
+      if (!await rateLimit(env, "minecraft-ip-redeem-account:" + account.id, 5, 900)) {
+        return json({ ok: false, error: "Trop de tentatives. Réessaie dans 15 minutes." }, 429, cors);
+      }
+      const data = await readJson(request);
+      const code = String(data.code || "").trim();
+      if (!/^\d{8}$/.test(code)) return json({ ok: false, error: "Code à 8 chiffres invalide." }, 400, cors);
+      const linked = await env.DB.prepare("SELECT minecraft_uuid FROM minecraft_links WHERE account_id = ?").bind(account.id).first();
+      if (!linked) return json({ ok: false, error: "Aucun compte Minecraft lié à ce compte War Contry." }, 409, cors);
+      const timestamp = now();
+      const challenge = await env.DB.prepare("SELECT id, expires_at, approved_at, used_at FROM minecraft_ip_verification_codes WHERE code_hash = ? AND account_id = ? AND minecraft_uuid = ?")
+        .bind(await sha256(code), account.id, linked.minecraft_uuid).first();
+      if (!challenge || challenge.used_at !== null || challenge.expires_at <= timestamp) {
+        return json({ ok: false, error: "Code invalide, expiré ou déjà utilisé. Demande un nouveau code en jeu." }, 400, cors);
+      }
+      const updated = await env.DB.prepare("UPDATE minecraft_ip_verification_codes SET approved_at = ? WHERE id = ? AND approved_at IS NULL AND used_at IS NULL AND expires_at > ?")
+        .bind(timestamp, challenge.id, timestamp).run();
+      if (!updated.meta || updated.meta.changes !== 1) return json({ ok: false, error: "Ce code a déjà été validé ou a expiré." }, 409, cors);
+      return json({ ok: true, message: "Nouvelle IP autorisée. Retourne sur Minecraft." }, 200, cors);
+    }
     if (route === "/me" && request.method === "GET") {
       const account = await authenticatedAccount(request, env);
       if (!account) return json({ ok: false, error: "Session expirée. Reconnecte-toi." }, 401, cors);
