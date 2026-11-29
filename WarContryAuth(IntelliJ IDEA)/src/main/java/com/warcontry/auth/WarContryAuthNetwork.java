@@ -50,5 +50,14 @@ public class WarContryAuthNetwork {
                 WarContryAuthCloseScreenPacket::handle,
                 Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
         );
+
+        CHANNEL.registerMessage(
+                3,
+                WarContryAuthSkinPacket.class,
+                WarContryAuthSkinPacket::encode,
+                WarContryAuthSkinPacket::decode,
+                WarContryAuthSkinPacket::handle,
+                Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
+        );
     }
 }
