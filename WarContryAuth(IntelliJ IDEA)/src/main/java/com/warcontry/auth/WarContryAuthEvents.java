@@ -69,7 +69,7 @@ public class WarContryAuthEvents {
 
                 var playerList = player.server.getPlayerList();
                 playerList.broadcastAll(new ClientboundPlayerInfoRemovePacket(List.of(player.getUUID())));
-                playerList.broadcastAll(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(player));
+                playerList.broadcastAll(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(player)));
                 System.out.println("[War Contry Auth] Skin synchronisé pour " + player.getGameProfile().getName());
             } catch (Exception exception) {
                 System.err.println("[War Contry Auth] Erreur d'application du skin : " + exception.getMessage());
