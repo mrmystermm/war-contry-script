@@ -19,5 +19,21 @@ public class WarContryAuthConfig {
                     .comment("Secret serveur utilisé pour communiquer avec le Worker. Ne jamais partager.")
                     .define("minecraftLinkSecret", "");
 
+    public static final ForgeConfigSpec.DoubleValue TELEPORT_X =
+            BUILDER.comment("Coordonnée X après authentification")
+                    .defineInRange("teleportX", 0.0, -30000000.0, 30000000.0);
+
+    public static final ForgeConfigSpec.DoubleValue TELEPORT_Y =
+            BUILDER.comment("Coordonnée Y après authentification")
+                    .defineInRange("teleportY", 80.0, -2048.0, 2048.0);
+
+    public static final ForgeConfigSpec.DoubleValue TELEPORT_Z =
+            BUILDER.comment("Coordonnée Z après authentification")
+                    .defineInRange("teleportZ", 0.0, -30000000.0, 30000000.0);
+
+    public static final ForgeConfigSpec.ConfigValue<String> TELEPORT_DIMENSION =
+            BUILDER.comment("Dimension après authentification (ex: minecraft:overworld)")
+                    .define("teleportDimension", "minecraft:overworld");
+
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 }
