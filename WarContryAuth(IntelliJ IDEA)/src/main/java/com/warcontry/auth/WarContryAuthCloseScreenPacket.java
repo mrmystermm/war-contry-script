@@ -1,6 +1,5 @@
 package com.warcontry.auth;
 
-import net.minecraft.client.Minecraft;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
@@ -26,11 +25,9 @@ public class WarContryAuthCloseScreenPacket {
             Supplier<NetworkEvent.Context> context
     ) {
         context.get().enqueueWork(() ->
-                DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> {
-                    if (Minecraft.getInstance().screen instanceof WarContryAuthScreen) {
-                        Minecraft.getInstance().setScreen(null);
-                    }
-                })
+                DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
+                        WarContryAuthClientHandler.closeAuthScreen()
+                )
         );
         context.get().setPacketHandled(true);
     }
