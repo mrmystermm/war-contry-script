@@ -1,6 +1,11 @@
 package com.warcontry.auth;
 
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -12,6 +17,38 @@ import java.util.concurrent.CompletableFuture;
 
 @Mod.EventBusSubscriber(modid = WarContryAuth.MOD_ID)
 public class WarContryAuthEvents {
+
+    private static void teleportAfterAuthentication(ServerPlayer player) {
+        try {
+            ResourceLocation dimensionId = ResourceLocation.tryParse(
+                    WarContryAuthConfig.TELEPORT_DIMENSION.get()
+            );
+            if (dimensionId == null) {
+                System.err.println("[War Contry Auth] Dimension de téléportation invalide.");
+                return;
+            }
+
+            ResourceKey<Level> dimensionKey = ResourceKey.create(Registries.DIMENSION, dimensionId);
+            ServerLevel targetLevel = player.server.getLevel(dimensionKey);
+            if (targetLevel == null) {
+                System.err.println("[War Contry Auth] Dimension introuvable : " + dimensionId);
+                return;
+            }
+
+            player.teleportTo(
+                    targetLevel,
+                    WarContryAuthConfig.TELEPORT_X.get(),
+                    WarContryAuthConfig.TELEPORT_Y.get(),
+                    WarContryAuthConfig.TELEPORT_Z.get(),
+                    player.getYRot(),
+                    player.getXRot()
+            );
+            System.out.println("[War Contry Auth] Téléportation après authentification : "
+                    + player.getGameProfile().getName());
+        } catch (Exception exception) {
+            System.err.println("[War Contry Auth] Erreur de téléportation : " + exception.getMessage());
+        }
+    }
 
     @SubscribeEvent
     public static void onPlayerJoin(PlayerEvent.PlayerLoggedInEvent event) {
@@ -34,6 +71,7 @@ public class WarContryAuthEvents {
 
             if (linked && inetAddress != null && WarContryAuthTrustManager.isTrusted(player.getUUID(), inetAddress.getAddress())) {
                 WarContryAuthManager.authenticate(player.getUUID());
+                teleportAfterAuthentication(player);
                 System.out.println("[War Contry Auth] IP de confiance : " + player.getGameProfile().getName());
                 return;
             }
@@ -67,6 +105,7 @@ public class WarContryAuthEvents {
                                         boolean stored = inetAddress != null && WarContryAuthTrustManager.addTrustedIp(player.getUUID(), inetAddress.getAddress());
                                         if (stored) {
                                             WarContryAuthManager.authenticate(player.getUUID());
+                                            teleportAfterAuthentication(player);
                                             WarContryAuthNetwork.CHANNEL.send(
                                                     PacketDistributor.PLAYER.with(() -> player),
                                                     new WarContryAuthCloseScreenPacket()
@@ -114,6 +153,7 @@ public class WarContryAuthEvents {
                                 player.server.execute(() -> {
                                     if (player.isRemoved()) return;
                                     WarContryAuthManager.authenticate(player.getUUID());
+                                    teleportAfterAuthentication(player);
                                     WarContryAuthNetwork.CHANNEL.send(
                                             PacketDistributor.PLAYER.with(() -> player),
                                             new WarContryAuthCloseScreenPacket()
