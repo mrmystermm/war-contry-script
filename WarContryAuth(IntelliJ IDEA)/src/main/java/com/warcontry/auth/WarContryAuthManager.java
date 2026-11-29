@@ -10,6 +10,9 @@ public class WarContryAuthManager {
     private static final Set<UUID> AUTHENTICATED_PLAYERS =
             ConcurrentHashMap.newKeySet();
 
+    private static final ConcurrentHashMap<UUID, String> WARCONTRY_USERNAMES =
+            new ConcurrentHashMap<>();
+
     private static final ConcurrentHashMap<UUID, String> PENDING_2FA =
             new ConcurrentHashMap<>();
 
@@ -19,6 +22,15 @@ public class WarContryAuthManager {
     public static void authenticate(UUID playerUuid) {
         PENDING_2FA.remove(playerUuid);
         AUTHENTICATED_PLAYERS.add(playerUuid);
+    }
+
+    public static void setWarContryUsername(UUID playerUuid, String username) {
+        if (username == null || username.isBlank()) return;
+        WARCONTRY_USERNAMES.put(playerUuid, username.trim());
+    }
+
+    public static String getWarContryUsername(UUID playerUuid) {
+        return WARCONTRY_USERNAMES.get(playerUuid);
     }
 
     public static boolean isAuthenticated(UUID playerUuid) {
