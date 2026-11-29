@@ -796,6 +796,97 @@ async function handle(request, env) {
       if (!updated.meta || updated.meta.changes !== 1) return json({ ok: false, error: "Ce code a déjà été validé ou a expiré." }, 409, cors);
       return json({ ok: true, message: "Nouvelle IP autorisée. Retourne sur Minecraft." }, 200, cors);
     }
+    // Calendrier de l'Avent : la date est toujours calculée côté serveur (heure de Paris).
+    if (route === "/calendar/claim" && request.method === "POST") {
+      const account = await authenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: "Connecte-toi à ton compte War Contry." }, 401, cors);
+      const linked = await env.DB.prepare("SELECT minecraft_uuid FROM minecraft_links WHERE account_id = ?").bind(account.id).first();
+      if (!linked) return json({ ok: false, error: "Associe d'abord ton compte Minecraft à ton compte War Contry." }, 409, cors);
+      const parisParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit"
+      }).formatToParts(new Date());
+      const datePart = type => parisParts.find(part => part.type === type)?.value || "";
+      const year = Number(datePart("year"));
+      const month = Number(datePart("month"));
+      const day = Number(datePart("day"));
+      if (year !== 2026 || month !== 12 || day < 1 || day > 24) {
+        return json({ ok: false, error: "La case du calendrier n'est disponible que le jour correspondant, du 1er au 24 décembre 2026." }, 403, cors);
+      }
+      const timestamp = now();
+      const inserted = await env.DB.prepare(
+        "INSERT OR IGNORE INTO calendar_claims (id, account_id, calendar_year, day, claimed_at) VALUES (?, ?, 2026, ?, ?)"
+      ).bind(crypto.randomUUID(), account.id, day, timestamp).run();
+      const claim = await env.DB.prepare(
+        "SELECT id, day, claimed_at, delivered_at FROM calendar_claims WHERE account_id = ? AND calendar_year = 2026 AND day = ?"
+      ).bind(account.id, day).first();
+      return json({
+        ok: true,
+        already_claimed: !inserted.meta || inserted.meta.changes !== 1,
+        claim,
+        message: !inserted.meta || inserted.meta.changes !== 1
+          ? "Cette case a déjà été réclamée."
+          : "Récompense réclamée ! Connecte-toi au serveur puis utilise /calendar."
+      }, 200, cors);
+    }
+    if (route === "/calendar/claims" && request.method === "GET") {
+      const account = await authenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: "Connecte-toi à ton compte War Contry." }, 401, cors);
+      const result = await env.DB.prepare(
+        "SELECT day, claimed_at, delivered_at FROM calendar_claims WHERE account_id = ? AND calendar_year = 2026 ORDER BY day"
+      ).bind(account.id).all();
+      return json({ ok: true, claims: result.results || [] }, 200, cors);
+    }
+    if ((route === "/minecraft-calendar-claims" || route === "/minecraft-calendar-claim-delivered" ||
+         route === "/minecraft-vote-rewards" || route === "/minecraft-vote-reward-delivered") &&
+        request.method === "POST") {
+      const suppliedSecret = request.headers.get("X-Minecraft-Link-Secret") || "";
+      if (!env.MINECRAFT_LINK_SECRET || String(env.MINECRAFT_LINK_SECRET).length < 32 ||
+          !suppliedSecret || await sha256(suppliedSecret) !== await sha256(String(env.MINECRAFT_LINK_SECRET))) {
+        return json({ ok: false, error: "Accès serveur refusé." }, 403, cors);
+      }
+      const data = await readJson(request);
+      const minecraftUuid = String(data.minecraftUuid || "").trim().toLowerCase();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(minecraftUuid)) {
+        return json({ ok: false, error: "UUID Minecraft invalide." }, 400, cors);
+      }
+      const linked = await env.DB.prepare(
+        "SELECT account_id FROM minecraft_links WHERE minecraft_uuid = ?"
+      ).bind(minecraftUuid).first();
+      if (!linked) return json({ ok: false, error: "Aucun compte War Contry n'est lié à ce joueur." }, 404, cors);
+      if (route === "/minecraft-calendar-claims") {
+        const result = await env.DB.prepare(
+          "SELECT id, day, claimed_at FROM calendar_claims WHERE account_id = ? AND calendar_year = 2026 AND delivered_at IS NULL ORDER BY day"
+        ).bind(linked.account_id).all();
+        return json({ ok: true, claims: result.results || [] }, 200, cors);
+      }
+      if (route === "/minecraft-calendar-claim-delivered") {
+        const claimId = String(data.claimId || "");
+        const result = await env.DB.prepare(
+          "UPDATE calendar_claims SET delivered_at = ?, delivery_reference = ? WHERE id = ? AND account_id = ? AND delivered_at IS NULL"
+        ).bind(now(), "minecraft:" + minecraftUuid, claimId, linked.account_id).run();
+        return json({ ok: true, updated: !!result.meta && result.meta.changes === 1 }, 200, cors);
+      }
+      if (route === "/minecraft-vote-rewards") {
+        const timestamp = now();
+        const expiredLease = timestamp - 300;
+        const pending = await env.DB.prepare(
+          "SELECT id, reward_key, reward_name, tier, month, draw_number FROM vote_rewards WHERE account_id = ? AND status = 'pending' AND (delivery_reference IS NULL OR (delivery_reference LIKE 'lease:%' AND CAST(SUBSTR(delivery_reference, 7) AS INTEGER) < ?)) ORDER BY created_at, draw_number LIMIT 20"
+        ).bind(linked.account_id, expiredLease).all();
+        const rewards = pending.results || [];
+        for (const reward of rewards) {
+          await env.DB.prepare(
+            "UPDATE vote_rewards SET delivery_reference = ? WHERE id = ? AND account_id = ? AND status = 'pending' AND (delivery_reference IS NULL OR (delivery_reference LIKE 'lease:%' AND CAST(SUBSTR(delivery_reference, 7) AS INTEGER) < ?))"
+          ).bind('lease:' + timestamp, reward.id, linked.account_id, expiredLease).run();
+        }
+        return json({ ok: true, rewards }, 200, cors);
+      }
+      const rewardId = String(data.rewardId || "");
+      const updated = await env.DB.prepare(
+        "UPDATE vote_rewards SET status = 'delivered', delivered_at = ?, delivery_reference = ? WHERE id = ? AND account_id = ? AND status = 'pending' AND delivery_reference LIKE 'lease:%'"
+      ).bind(now(), "minecraft:" + minecraftUuid, rewardId, linked.account_id).run();
+      return json({ ok: true, updated: !!updated.meta && updated.meta.changes === 1 }, 200, cors);
+    }
+
     if (route === "/me" && request.method === "GET") {
       const account = await authenticatedAccount(request, env);
       if (!account) return json({ ok: false, error: "Session expirée. Reconnecte-toi." }, 401, cors);
