@@ -607,6 +607,52 @@ async function handle(request, env) {
         .bind(crypto.randomUUID(), await sha256(code), minecraftUuid, minecraftUsername, timestamp + 300, timestamp).run();
       return json({ ok: true, code, expiresIn: 300, message: "Code temporaire généré." }, 200, cors);
     }
+    if (route === "/minecraft-ip-verification-create" && request.method === "POST") {
+      const suppliedSecret = request.headers.get("X-Minecraft-Link-Secret") || "";
+      if (!env.MINECRAFT_LINK_SECRET || String(env.MINECRAFT_LINK_SECRET).length < 32 ||
+          !suppliedSecret || await sha256(suppliedSecret) !== await sha256(String(env.MINECRAFT_LINK_SECRET))) {
+        return json({ ok: false, error: "Accès serveur refusé." }, 403, cors);
+      }
+      const data = await readJson(request);
+      const minecraftUuid = String(data.minecraftUuid || "").trim().toLowerCase();
+      const minecraftUsername = String(data.minecraftUsername || "").trim();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(minecraftUuid) ||
+          !/^[A-Za-z0-9_]{3,16}$/.test(minecraftUsername)) {
+        return json({ ok: false, error: "Identifiants Minecraft invalides." }, 400, cors);
+      }
+      const linked = await env.DB.prepare("SELECT account_id FROM minecraft_links WHERE minecraft_uuid = ?").bind(minecraftUuid).first();
+      if (!linked) return json({ ok: false, error: "Compte Minecraft non lié." }, 404, cors);
+      if (!await rateLimit(env, "minecraft-ip-code:" + minecraftUuid, 4, 300)) {
+        return json({ ok: false, error: "Un code a déjà été généré récemment. Réessaie dans quelques minutes." }, 429, cors);
+      }
+      const timestamp = now();
+      await env.DB.prepare("DELETE FROM minecraft_ip_verification_codes WHERE expires_at <= ? OR used_at IS NOT NULL").bind(timestamp).run();
+      await env.DB.prepare("UPDATE minecraft_ip_verification_codes SET used_at = ? WHERE minecraft_uuid = ? AND used_at IS NULL").bind(timestamp, minecraftUuid).run();
+      const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 100000000).padStart(8, "0");
+      await env.DB.prepare("INSERT INTO minecraft_ip_verification_codes (id, account_id, code_hash, minecraft_uuid, minecraft_username, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), linked.account_id, await sha256(code), minecraftUuid, minecraftUsername, timestamp + 300, timestamp).run();
+      return json({ ok: true, code, expiresIn: 300, message: "Code de vérification IP créé." }, 200, cors);
+    }
+    if (route === "/minecraft-ip-verification-check" && request.method === "POST") {
+      const suppliedSecret = request.headers.get("X-Minecraft-Link-Secret") || "";
+      if (!env.MINECRAFT_LINK_SECRET || String(env.MINECRAFT_LINK_SECRET).length < 32 ||
+          !suppliedSecret || await sha256(suppliedSecret) !== await sha256(String(env.MINECRAFT_LINK_SECRET))) {
+        return json({ ok: false, error: "Accès serveur refusé." }, 403, cors);
+      }
+      const data = await readJson(request);
+      const minecraftUuid = String(data.minecraftUuid || "").trim().toLowerCase();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(minecraftUuid)) {
+        return json({ ok: false, error: "UUID Minecraft invalide." }, 400, cors);
+      }
+      if (!await rateLimit(env, "minecraft-ip-check:" + minecraftUuid, 60, 60)) {
+        return json({ ok: false, error: "Trop de vérifications. Réessaie plus tard." }, 429, cors);
+      }
+      const timestamp = now();
+      const challenge = await env.DB.prepare("SELECT id, approved_at FROM minecraft_ip_verification_codes WHERE minecraft_uuid = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1").bind(minecraftUuid, timestamp).first();
+      if (!challenge || challenge.approved_at === null) return json({ ok: true, verified: false }, 200, cors);
+      const consumed = await env.DB.prepare("UPDATE minecraft_ip_verification_codes SET used_at = ? WHERE id = ? AND used_at IS NULL AND approved_at IS NOT NULL").bind(timestamp, challenge.id).run();
+      return json({ ok: true, verified: !!consumed.meta && consumed.meta.changes === 1 }, 200, cors);
+    }
     if (route === "/minecraft-link-check" && request.method === "POST") {
       const suppliedSecret = request.headers.get("X-Minecraft-Link-Secret") || "";
 
