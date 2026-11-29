@@ -1,26 +1,27 @@
 package com.warcontry.auth;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.network.chat.Style;
 
 import java.util.List;
 
 public class WarContryAuthScreen extends Screen {
 
-    private EditBox usernameField;
-    private EditBox passwordField;
-    private EditBox codeField;
-
+    private final String linkCode;
     private String statusMessage = "";
     private int statusColor = 0xFFFFFF;
 
     public WarContryAuthScreen() {
-        super(Component.literal("Connexion War Contry"));
+        this("");
+    }
+
+    public WarContryAuthScreen(String linkCode) {
+        super(Component.literal("Liaison du compte War Contry"));
+        this.linkCode = linkCode == null ? "" : linkCode;
     }
 
     public void setStatus(String message, int color) {
@@ -32,60 +33,18 @@ public class WarContryAuthScreen extends Screen {
     protected void init() {
         int centerX = this.width / 2;
         int centerY = this.height / 2;
-        int top = centerY - 75;
 
-        // Titre
-        // Champ pseudo
-        usernameField = new EditBox(
-                this.font, centerX - 100, top, 200, 20,
-                Component.literal("Pseudo")
-        );
-        usernameField.setMaxLength(32);
-        usernameField.setHint(Component.literal("Pseudo du compte"));
-        addRenderableWidget(usernameField);
-
-        // Champ mot de passe
-        passwordField = new EditBox(
-                this.font, centerX - 100, top + 27, 200, 20,
-                Component.literal("Mot de passe")
-        );
-        passwordField.setMaxLength(128);
-        passwordField.setHint(Component.literal("Mot de passe"));
-        passwordField.setFormatter((text, cursor) ->
-                FormattedCharSequence.forward(
-                        "*".repeat(text.length()),
-                        Style.EMPTY
-                )
-        );
-        addRenderableWidget(passwordField);
-
-        // Champ code 2FA
-        codeField = new EditBox(
-                this.font, centerX - 100, top + 54, 200, 20,
-                Component.literal("Code 2FA")
-        );
-        codeField.setMaxLength(16);
-        codeField.setHint(Component.literal("Code e-mail si demandé"));
-        addRenderableWidget(codeField);
-
-        // Bouton connexion
         addRenderableWidget(Button.builder(
-                Component.literal("Se connecter / Vérifier"),
-                button -> submit()
-        ).bounds(centerX - 100, top + 84, 200, 20).build());
+                Component.literal("Copier le code"),
+                button -> {
+                    if (!linkCode.isBlank()) {
+                        Minecraft.getInstance().keyboardHandler.setClipboard(linkCode);
+                        button.setMessage(Component.literal("Code copié !"));
+                    }
+                }
+        ).bounds(centerX - 100, centerY + 36, 200, 20).build());
 
-        setInitialFocus(usernameField);
-    }
-
-    private void submit() {
-        WarContryAuthNetwork.CHANNEL.sendToServer(
-                new WarContryAuthLoginPacket(
-                        usernameField.getValue(),
-                        passwordField.getValue(),
-                        "",
-                        codeField.getValue()
-                )
-        );
+        setInitialFocus(null);
     }
 
     @Override
@@ -99,46 +58,76 @@ public class WarContryAuthScreen extends Screen {
 
         int centerX = this.width / 2;
         int centerY = this.height / 2;
-        int top = centerY - 75;
 
-        // Titre correctement espacé
         graphics.drawCenteredString(
                 this.font,
-                "Connexion à votre compte War Contry",
+                "Liaison de ton compte Minecraft",
                 centerX,
-                centerY - 112,
-                0xFFD700
+                centerY - 92,
+                0xFFD66B
         );
 
-        // Labels des champs
-        graphics.drawString(
-                this.font, "Pseudo",
-                centerX - 100, top - 12,
+        graphics.drawCenteredString(
+                this.font,
+                "Pour jouer, associe ton compte Minecraft à ton compte War Contry.",
+                centerX,
+                centerY - 65,
                 0xFFFFFF
         );
 
-        graphics.drawString(
-                this.font, "Mot de passe",
-                centerX - 100, top + 15,
+        graphics.drawCenteredString(
+                this.font,
+                "1. Connecte-toi au site War Contry",
+                centerX,
+                centerY - 45,
                 0xFFFFFF
         );
 
-        graphics.drawString(
-                this.font, "Code 2FA (si demandé)",
-                centerX - 100, top + 42,
+        graphics.drawCenteredString(
+                this.font,
+                "2. Ouvre Mon compte > Connexion Minecraft",
+                centerX,
+                centerY - 30,
                 0xFFFFFF
         );
 
-        // Messages d'état
-        if (!statusMessage.isEmpty()) {
-            List<FormattedCharSequence> lines =
-                    this.font.split(
-                            Component.literal(statusMessage),
-                            220
-                    );
+        graphics.drawCenteredString(
+                this.font,
+                "3. Entre le code ci-dessous sur le site",
+                centerX,
+                centerY - 15,
+                0xFFFFFF
+        );
 
-            int statusY = centerY + 36;
+        graphics.drawCenteredString(
+                this.font,
+                linkCode.isBlank() ? "CODE EN ATTENTE" : linkCode,
+                centerX,
+                centerY + 5,
+                linkCode.isBlank() ? 0xAAAAAA : 0x55FF55
+        );
 
+        graphics.drawCenteredString(
+                this.font,
+                "Le code est temporaire et ne peut être utilisé qu'une fois.",
+                centerX,
+                centerY + 65,
+                0xAAAAAA
+        );
+
+        graphics.drawCenteredString(
+                this.font,
+                "Cet écran restera ouvert jusqu'à la liaison du compte.",
+                centerX,
+                centerY + 80,
+                0xAAAAAA
+        );
+
+        if (!statusMessage.isBlank()) {
+            List<FormattedCharSequence> lines = this.font.split(
+                    Component.literal(statusMessage), 240
+            );
+            int statusY = centerY + 92;
             for (int i = 0; i < lines.size(); i++) {
                 graphics.drawCenteredString(
                         this.font,
@@ -153,17 +142,14 @@ public class WarContryAuthScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
-    // Empêche la fermeture avec Échap
     @Override
     public boolean shouldCloseOnEsc() {
         return false;
     }
 
-    // Empêche toute fermeture manuelle du GUI
     @Override
     public void onClose() {
-        // L'écran reste ouvert tant que le joueur
-        // n'est pas authentifié.
+        // La liaison doit être finalisée avant de pouvoir fermer l'écran.
     }
 
     @Override
