@@ -1,4 +1,3 @@
-
 package com.warcontry.auth;
 
 import net.minecraft.server.level.ServerPlayer;
@@ -16,127 +15,104 @@ public class WarContryAuthEvents {
 
     @SubscribeEvent
     public static void onPlayerJoin(PlayerEvent.PlayerLoggedInEvent event) {
-
-        if (!(event.getEntity() instanceof ServerPlayer player)) {
-            return;
-        }
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
 
         WarContryAuthManager.unauthenticate(player.getUUID());
+        SocketAddress remoteAddress = player.connection.connection.getRemoteAddress();
+        InetSocketAddress inetAddress = remoteAddress instanceof InetSocketAddress address ? address : null;
 
-        SocketAddress remoteAddress =
-                player.connection.connection.getRemoteAddress();
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                return WarContryAuthAPI.checkMinecraftLink(player.getUUID());
+            } catch (Exception exception) {
+                throw new RuntimeException(exception);
+            }
+        }).thenAccept(linkResult -> player.server.execute(() -> {
+            if (player.isRemoved()) return;
 
-        InetSocketAddress inetAddress =
-                remoteAddress instanceof InetSocketAddress address
-                        ? address
-                        : null;
+            boolean linked = linkResult.has("linked") && linkResult.get("linked").getAsBoolean();
 
-        CompletableFuture
-                .supplyAsync(() -> {
+            if (linked && inetAddress != null && WarContryAuthTrustManager.isTrusted(player.getUUID(), inetAddress.getAddress())) {
+                WarContryAuthManager.authenticate(player.getUUID());
+                System.out.println("[War Contry Auth] IP de confiance : " + player.getGameProfile().getName());
+                return;
+            }
+
+            if (linked) {
+                System.out.println("[War Contry Auth] Nouvelle IP à vérifier : " + player.getGameProfile().getName());
+
+                CompletableFuture.supplyAsync(() -> {
                     try {
-                        return WarContryAuthAPI.checkMinecraftLink(
-                                player.getUUID()
-                        );
+                        return WarContryAuthAPI.createIpVerificationCode(player.getUUID(), player.getGameProfile().getName());
                     } catch (Exception exception) {
                         throw new RuntimeException(exception);
                     }
-                })
-                .thenAccept(linkResult -> player.server.execute(() -> {
+                }).thenAccept(code -> player.server.execute(() -> {
+                    if (player.isRemoved()) return;
+                    WarContryAuthNetwork.CHANNEL.send(
+                            PacketDistributor.PLAYER.with(() -> player),
+                            new WarContryAuthOpenScreenPacket(code)
+                    );
+                    System.out.println("[War Contry Auth] Code de vérification IP généré pour : " + player.getGameProfile().getName());
 
-                    if (player.isRemoved()) {
-                        return;
-                    }
-
-                    boolean linked = linkResult.has("linked")
-                            && linkResult.get("linked").getAsBoolean();
-
-                    if (linked && inetAddress != null
-                            && WarContryAuthTrustManager.isTrusted(
-                            player.getUUID(),
-                            inetAddress.getAddress()
-                    )) {
-
-                        WarContryAuthManager.authenticate(player.getUUID());
-
-                        System.out.println(
-                                "[War Contry Auth] IP de confiance : "
-                                        + player.getGameProfile().getName()
-                        );
-
-                        return;
-                    }
-
-                    if (linked) {
-                        System.out.println(
-                                "[War Contry Auth] Nouvelle IP à vérifier : "
-                                        + player.getGameProfile().getName()
-                        );
-
-                        WarContryAuthNetwork.CHANNEL.send(
-                                PacketDistributor.PLAYER.with(() -> player),
-                                new WarContryAuthOpenScreenPacket("")
-                        );
-
-                        return;
-                    }
-
-                    CompletableFuture
-                            .supplyAsync(() -> {
-                                try {
-                                    return WarContryAuthAPI.createLinkCode(
-                                            player.getUUID(),
-                                            player.getGameProfile().getName()
-                                    );
-                                } catch (Exception exception) {
-                                    throw new RuntimeException(exception);
-                                }
-                            })
-                            .thenAccept(code -> player.server.execute(() -> {
-
-                                if (player.isRemoved()) {
+                    CompletableFuture.runAsync(() -> {
+                        long deadline = System.currentTimeMillis() + 5 * 60 * 1000L;
+                        while (System.currentTimeMillis() < deadline && !player.isRemoved()) {
+                            try {
+                                Thread.sleep(5000L);
+                                var verification = WarContryAuthAPI.checkIpVerification(player.getUUID());
+                                if (verification.has("verified") && verification.get("verified").getAsBoolean()) {
+                                    player.server.execute(() -> {
+                                        if (player.isRemoved()) return;
+                                        boolean stored = inetAddress != null && WarContryAuthTrustManager.addTrustedIp(player.getUUID(), inetAddress.getAddress());
+                                        if (stored) {
+                                            WarContryAuthManager.authenticate(player.getUUID());
+                                            System.out.println("[War Contry Auth] Nouvelle IP approuvée et enregistrée : " + player.getGameProfile().getName());
+                                        } else {
+                                            System.err.println("[War Contry Auth] Validation reçue mais limite des IP de confiance atteinte ou IP indisponible pour " + player.getGameProfile().getName());
+                                        }
+                                    });
                                     return;
                                 }
-
-                                WarContryAuthNetwork.CHANNEL.send(
-                                        PacketDistributor.PLAYER.with(() -> player),
-                                        new WarContryAuthOpenScreenPacket(code)
-                                );
-
-                                System.out.println(
-                                        "[War Contry Auth] Code généré pour : "
-                                                + player.getGameProfile().getName()
-                                );
-                            }))
-                            .exceptionally(error -> {
-                                System.err.println(
-                                        "[War Contry Auth] Erreur de génération du code : "
-                                                + error.getMessage()
-                                );
-                                return null;
-                            });
-
-                }))
-                .exceptionally(error -> {
-                    System.err.println(
-                            "[War Contry Auth] Erreur de vérification du compte : "
-                                    + error.getMessage()
-                    );
+                            } catch (Exception exception) {
+                                System.err.println("[War Contry Auth] Vérification de l'approbation IP : " + exception.getMessage());
+                            }
+                        }
+                    });
+                })).exceptionally(error -> {
+                    System.err.println("[War Contry Auth] Erreur création code IP : " + error.getMessage());
                     return null;
                 });
+                return;
+            }
+
+            CompletableFuture.supplyAsync(() -> {
+                try {
+                    return WarContryAuthAPI.createLinkCode(player.getUUID(), player.getGameProfile().getName());
+                } catch (Exception exception) {
+                    throw new RuntimeException(exception);
+                }
+            }).thenAccept(code -> player.server.execute(() -> {
+                if (player.isRemoved()) return;
+                WarContryAuthNetwork.CHANNEL.send(
+                        PacketDistributor.PLAYER.with(() -> player),
+                        new WarContryAuthOpenScreenPacket(code)
+                );
+                System.out.println("[War Contry Auth] Code généré pour : " + player.getGameProfile().getName());
+            })).exceptionally(error -> {
+                System.err.println("[War Contry Auth] Erreur de génération du code : " + error.getMessage());
+                return null;
+            });
+        })).exceptionally(error -> {
+            System.err.println("[War Contry Auth] Erreur de vérification du compte : " + error.getMessage());
+            return null;
+        });
     }
 
     @SubscribeEvent
     public static void onPlayerLeave(PlayerEvent.PlayerLoggedOutEvent event) {
-
-        if (!(event.getEntity() instanceof ServerPlayer player)) {
-            return;
-        }
-
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
         WarContryAuthManager.unauthenticate(player.getUUID());
-
-        System.out.println(
-                "[War Contry Auth] Déconnexion : "
-                        + player.getGameProfile().getName()
-        );
+        System.out.println("[War Contry Auth] Déconnexion : " + player.getGameProfile().getName());
     }
 }
