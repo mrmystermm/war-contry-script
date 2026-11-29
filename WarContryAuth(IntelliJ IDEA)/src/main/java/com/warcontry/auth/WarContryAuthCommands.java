@@ -227,9 +227,10 @@ public final class WarContryAuthCommands {
             case "missile-nuclear": return giveItem(player, "ballistix:nuclear", 1);
             case "missile-contagious": return giveItem(player, "ballistix:contagious", 1);
             case "missile-launch-kit-t3":
-                return giveItem(player, "ballistix:launcherplatformtier3", 1)
-                        & giveItem(player, "ballistix:launchercontrolpaneltier3", 1)
-                        & giveItem(player, "ballistix:launchersupportframetier3", 1);
+                return giveItems(player,
+                        "ballistix:launcherplatformtier3",
+                        "ballistix:launchercontrolpaneltier3",
+                        "ballistix:launchersupportframetier3");
             default: return false;
         }
     }
@@ -243,6 +244,22 @@ public final class WarContryAuthCommands {
             return false;
         }
         giveStack(player, new ItemStack(item, count));
+        return true;
+    }
+
+    private static boolean giveItems(ServerPlayer player, String... itemIds) {
+        ItemStack[] stacks = new ItemStack[itemIds.length];
+        for (int i = 0; i < itemIds.length; i++) {
+            ResourceLocation id = ResourceLocation.tryParse(itemIds[i]);
+            if (id == null) return false;
+            Item item = BuiltInRegistries.ITEM.get(id);
+            if (item == null || item == net.minecraft.world.item.Items.AIR) {
+                System.err.println("[War Contry Auth] Objet introuvable : " + itemIds[i]);
+                return false;
+            }
+            stacks[i] = new ItemStack(item, 1);
+        }
+        for (ItemStack stack : stacks) giveStack(player, stack);
         return true;
     }
 
