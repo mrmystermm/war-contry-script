@@ -1,7 +1,5 @@
-
 package com.warcontry.auth;
 
-import net.minecraft.client.Minecraft;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
@@ -39,9 +37,7 @@ public class WarContryAuthOpenScreenPacket {
     ) {
         context.get().enqueueWork(() ->
                 DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
-                        Minecraft.getInstance().setScreen(
-                                new WarContryAuthScreen(packet.linkCode)
-                        )
+                        WarContryAuthClientHandler.openAuthScreen(packet.linkCode)
                 )
         );
 
