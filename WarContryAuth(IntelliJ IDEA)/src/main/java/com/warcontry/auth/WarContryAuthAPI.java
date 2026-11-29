@@ -200,9 +200,6 @@ public class WarContryAuthAPI {
         return postMinecraftRequest("/minecraft-authenticate-2fa", body);
     }
 
-    /**
-     * Envoie une requête sécurisée au Worker Cloudflare.
-     */
     /** Récupère les récompenses du calendrier réclamées sur le site. */
     public static JsonObject getCalendarClaims(UUID minecraftUuid)
             throws IOException, InterruptedException {
