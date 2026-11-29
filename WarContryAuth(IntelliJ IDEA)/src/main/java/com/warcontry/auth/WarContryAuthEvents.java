@@ -67,6 +67,10 @@ public class WarContryAuthEvents {
                                         boolean stored = inetAddress != null && WarContryAuthTrustManager.addTrustedIp(player.getUUID(), inetAddress.getAddress());
                                         if (stored) {
                                             WarContryAuthManager.authenticate(player.getUUID());
+                                            WarContryAuthNetwork.CHANNEL.send(
+                                                    PacketDistributor.PLAYER.with(() -> player),
+                                                    new WarContryAuthCloseScreenPacket()
+                                            );
                                             System.out.println("[War Contry Auth] Nouvelle IP approuvée et enregistrée : " + player.getGameProfile().getName());
                                         } else {
                                             System.err.println("[War Contry Auth] Validation reçue mais limite des IP de confiance atteinte ou IP indisponible pour " + player.getGameProfile().getName());
