@@ -203,6 +203,40 @@ public class WarContryAuthAPI {
     /**
      * Envoie une requête sécurisée au Worker Cloudflare.
      */
+    /** Récupère les récompenses du calendrier réclamées sur le site. */
+    public static JsonObject getCalendarClaims(UUID minecraftUuid)
+            throws IOException, InterruptedException {
+        JsonObject body = new JsonObject();
+        body.addProperty("minecraftUuid", minecraftUuid.toString());
+        return postMinecraftRequest("/minecraft-calendar-claims", body);
+    }
+
+    /** Confirme au Worker qu'une récompense du calendrier a été distribuée. */
+    public static JsonObject markCalendarClaimDelivered(UUID minecraftUuid, String claimId)
+            throws IOException, InterruptedException {
+        JsonObject body = new JsonObject();
+        body.addProperty("minecraftUuid", minecraftUuid.toString());
+        body.addProperty("claimId", claimId);
+        return postMinecraftRequest("/minecraft-calendar-claim-delivered", body);
+    }
+
+    /** Récupère les récompenses de vote en attente. */
+    public static JsonObject getVoteRewards(UUID minecraftUuid)
+            throws IOException, InterruptedException {
+        JsonObject body = new JsonObject();
+        body.addProperty("minecraftUuid", minecraftUuid.toString());
+        return postMinecraftRequest("/minecraft-vote-rewards", body);
+    }
+
+    /** Confirme au Worker qu'une récompense de vote a été distribuée. */
+    public static JsonObject markVoteRewardDelivered(UUID minecraftUuid, String rewardId)
+            throws IOException, InterruptedException {
+        JsonObject body = new JsonObject();
+        body.addProperty("minecraftUuid", minecraftUuid.toString());
+        body.addProperty("rewardId", rewardId);
+        return postMinecraftRequest("/minecraft-vote-reward-delivered", body);
+    }
+
     private static JsonObject postMinecraftRequest(String route, JsonObject body)
             throws IOException, InterruptedException {
 
