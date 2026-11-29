@@ -5,10 +5,15 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+
+import java.util.List;
 
 public class WarContryAuthScreen extends Screen {
 
     private final String linkCode;
+    private String statusMessage = "";
+    private int statusColor = 0xFFFFFF;
 
     public WarContryAuthScreen() {
         this("");
@@ -17,6 +22,11 @@ public class WarContryAuthScreen extends Screen {
     public WarContryAuthScreen(String linkCode) {
         super(Component.literal("Liaison du compte War Contry"));
         this.linkCode = linkCode == null ? "" : linkCode;
+    }
+
+    public void setStatus(String message, int color) {
+        this.statusMessage = message == null ? "" : message;
+        this.statusColor = color;
     }
 
     @Override
@@ -67,7 +77,7 @@ public class WarContryAuthScreen extends Screen {
 
         graphics.drawCenteredString(
                 this.font,
-                "1. Connecte-toi à play-warcontry.com",
+                "1. Connecte-toi au site War Contry",
                 centerX,
                 centerY - 45,
                 0xFFFFFF
@@ -112,6 +122,22 @@ public class WarContryAuthScreen extends Screen {
                 centerY + 80,
                 0xAAAAAA
         );
+
+        if (!statusMessage.isBlank()) {
+            List<FormattedCharSequence> lines = this.font.split(
+                    Component.literal(statusMessage), 240
+            );
+            int statusY = centerY + 92;
+            for (int i = 0; i < lines.size(); i++) {
+                graphics.drawCenteredString(
+                        this.font,
+                        lines.get(i),
+                        centerX,
+                        statusY + i * 10,
+                        statusColor
+                );
+            }
+        }
 
         super.render(graphics, mouseX, mouseY, partialTick);
     }
