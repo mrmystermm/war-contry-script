@@ -112,6 +112,14 @@ public class WarContryAuthAPI {
         return result;
     }
 
+    /** Récupère le skin associé à un UUID Minecraft lié. */
+    public static JsonObject getMinecraftSkin(UUID minecraftUuid)
+            throws IOException, InterruptedException {
+        JsonObject body = new JsonObject();
+        body.addProperty("minecraftUuid", minecraftUuid.toString());
+        return postMinecraftRequest("/minecraft-skin", body);
+    }
+
     /**
      * Génère un code pour vérifier une nouvelle IP d'un compte Minecraft déjà lié.
      */
