@@ -18,6 +18,13 @@ import java.util.concurrent.CompletableFuture;
 @Mod.EventBusSubscriber(modid = WarContryAuth.MOD_ID)
 public class WarContryAuthEvents {
 
+    private static void setWarContryUsername(ServerPlayer player, com.google.gson.JsonObject response) {
+        if (response == null || !response.has("account") || !response.get("account").isJsonObject()) return;
+        var account = response.getAsJsonObject("account");
+        if (!account.has("username") || account.get("username").isJsonNull()) return;
+        WarContryAuthManager.setWarContryUsername(player.getUUID(), account.get("username").getAsString());
+    }
+
     private static void teleportAfterAuthentication(ServerPlayer player) {
         try {
             ResourceLocation dimensionId = ResourceLocation.tryParse(
@@ -68,6 +75,9 @@ public class WarContryAuthEvents {
             if (player.isRemoved()) return;
 
             boolean linked = linkResult.has("linked") && linkResult.get("linked").getAsBoolean();
+            if (linked) {
+                setWarContryUsername(player, linkResult);
+            }
 
             if (linked && inetAddress != null && WarContryAuthTrustManager.isTrusted(player.getUUID(), inetAddress.getAddress())) {
                 WarContryAuthManager.authenticate(player.getUUID());
@@ -103,6 +113,7 @@ public class WarContryAuthEvents {
                                         if (player.isRemoved()) return;
                                         boolean stored = inetAddress != null && WarContryAuthTrustManager.addTrustedIp(player.getUUID(), inetAddress.getAddress());
                                         if (stored) {
+                                            setWarContryUsername(player, linkResult);
                                             WarContryAuthManager.authenticate(player.getUUID());
                                             teleportAfterAuthentication(player);
                                             WarContryAuthNetwork.CHANNEL.send(
@@ -151,6 +162,7 @@ public class WarContryAuthEvents {
                             if (status.has("linked") && status.get("linked").getAsBoolean()) {
                                 player.server.execute(() -> {
                                     if (player.isRemoved()) return;
+                                    setWarContryUsername(player, status);
                                     WarContryAuthManager.authenticate(player.getUUID());
                                     teleportAfterAuthentication(player);
                                     WarContryAuthNetwork.CHANNEL.send(
