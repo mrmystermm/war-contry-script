@@ -1,6 +1,7 @@
 package com.warcontry.auth;
 
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -23,6 +24,8 @@ public class WarContryAuthEvents {
         var account = response.getAsJsonObject("account");
         if (!account.has("username") || account.get("username").isJsonNull()) return;
         WarContryAuthManager.setWarContryUsername(player.getUUID(), account.get("username").getAsString());
+        player.refreshDisplayName();
+        player.refreshTabListName();
     }
 
     private static void teleportAfterAuthentication(ServerPlayer player) {
@@ -54,6 +57,23 @@ public class WarContryAuthEvents {
                     + player.getGameProfile().getName());
         } catch (Exception exception) {
             System.err.println("[War Contry Auth] Erreur de téléportation : " + exception.getMessage());
+        }
+    }
+
+
+    @SubscribeEvent
+    public static void onPlayerNameFormat(PlayerEvent.NameFormat event) {
+        String username = WarContryAuthManager.getWarContryUsername(event.getEntity().getUUID());
+        if (username != null && !username.isBlank()) {
+            event.setDisplayname(Component.literal(username));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerTabListNameFormat(PlayerEvent.TabListNameFormat event) {
+        String username = WarContryAuthManager.getWarContryUsername(event.getEntity().getUUID());
+        if (username != null && !username.isBlank()) {
+            event.setDisplayName(Component.literal(username));
         }
     }
 
