@@ -1,8 +1,24 @@
+buildscript {
+    repositories {
+        maven { url = 'https://repo.spongepowered.org/repository/maven' }
+    }
+    dependencies {
+        classpath 'org.spongepowered:mixingradle:0.7-SNAPSHOT'
+    }
+}
+
 plugins {
     id 'eclipse'
     id 'idea'
     id 'maven-publish'
     id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+}
+
+apply plugin: 'org.spongepowered.mixin'
+
+mixin {
+    add sourceSets.main, 'warcountryauth.refmap.json'
+    config 'warcountryauth.mixins.json'
 }
 
 version = mod_version
@@ -128,10 +144,7 @@ repositories {
 }
 
 dependencies {
-    // Mixin: annotations à la compilation et génération du refmap utilisé en jeu.
-    compileOnly 'org.spongepowered:mixin:0.8.5'
-    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
-
+    // MixinGradle configure le traitement des annotations et le refmap.
     // Specify the version of Minecraft to use.
     // Any artifact can be supplied so long as it has a "userdev" classifier artifact and is a compatible patcher artifact.
     // The "userdev" classifier will be requested and setup by ForgeGradle.
@@ -214,7 +227,6 @@ publishing {
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
-    options.compilerArgs += ["-AoutRefMapFile=${buildDir}/generated/mixin/warcountryauth.refmap.json"]
 }
 
 tasks.named('processResources').configure {
