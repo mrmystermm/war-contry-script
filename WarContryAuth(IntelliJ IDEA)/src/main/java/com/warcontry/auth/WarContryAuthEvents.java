@@ -103,6 +103,30 @@ public class WarContryAuthEvents {
                         new WarContryAuthOpenScreenPacket(code)
                 );
                 System.out.println("[War Contry Auth] Code généré pour : " + player.getGameProfile().getName());
+
+                CompletableFuture.runAsync(() -> {
+                    long deadline = System.currentTimeMillis() + 5 * 60 * 1000L;
+                    while (System.currentTimeMillis() < deadline && !player.isRemoved()) {
+                        try {
+                            Thread.sleep(5000L);
+                            var status = WarContryAuthAPI.checkMinecraftLink(player.getUUID());
+                            if (status.has("linked") && status.get("linked").getAsBoolean()) {
+                                player.server.execute(() -> {
+                                    if (player.isRemoved()) return;
+                                    WarContryAuthManager.authenticate(player.getUUID());
+                                    WarContryAuthNetwork.CHANNEL.send(
+                                            PacketDistributor.PLAYER.with(() -> player),
+                                            new WarContryAuthCloseScreenPacket()
+                                    );
+                                    System.out.println("[War Contry Auth] Compte lié et joueur authentifié : " + player.getGameProfile().getName());
+                                });
+                                return;
+                            }
+                        } catch (Exception exception) {
+                            System.err.println("[War Contry Auth] Vérification de la liaison : " + exception.getMessage());
+                        }
+                    }
+                });
             })).exceptionally(error -> {
                 System.err.println("[War Contry Auth] Erreur de génération du code : " + error.getMessage());
                 return null;
