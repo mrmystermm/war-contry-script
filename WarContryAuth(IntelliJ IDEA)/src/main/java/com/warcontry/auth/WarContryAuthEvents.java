@@ -71,7 +71,6 @@ public class WarContryAuthEvents {
 
             if (linked && inetAddress != null && WarContryAuthTrustManager.isTrusted(player.getUUID(), inetAddress.getAddress())) {
                 WarContryAuthManager.authenticate(player.getUUID());
-                teleportAfterAuthentication(player);
                 System.out.println("[War Contry Auth] IP de confiance : " + player.getGameProfile().getName());
                 return;
             }
