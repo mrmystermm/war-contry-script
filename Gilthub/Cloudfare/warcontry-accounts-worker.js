@@ -381,7 +381,7 @@ async function handle(request, env) {
         return json({ ok: false, error: "La suppression du skin n'a pas pu être vérifiée. Réessaie plus tard." }, 503, cors);
       }
       const skinObjectPath = encodeURIComponent(account.id) + "/skin.png";
-      const skinDeleteUrl = String(env.SUPABASE_URL).replace(/\\/+$/, "") + "/storage/v1/object/minecraft-skins/" + skinObjectPath;
+      const skinDeleteUrl = String(env.SUPABASE_URL).replace(/\/+$/, "") + "/storage/v1/object/minecraft-skins/" + skinObjectPath;
       let skinDeleteResponse;
       try {
         skinDeleteResponse = await fetch(skinDeleteUrl, {
