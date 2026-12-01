@@ -375,6 +375,30 @@ async function handle(request, env) {
       if (!deletion || deletion.used_at || deletion.expires_at < now()) return json({ ok: false, error: "Ce lien est invalide, déjà utilisé ou expiré. Recommence la demande depuis ton compte." }, 400, cors);
       const account = await env.DB.prepare("SELECT id, email, username FROM accounts WHERE id = ?").bind(deletion.account_id).first();
       if (!account) return json({ ok: false, error: "Ce compte n'existe plus." }, 404, cors);
+      // Remove the account's custom skin from Supabase Storage before deleting the account record.
+      // If storage cleanup fails, keep the account intact so the user can retry deletion.
+      if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) {
+        return json({ ok: false, error: "La suppression du skin n'a pas pu être vérifiée. Réessaie plus tard." }, 503, cors);
+      }
+      const skinObjectPath = encodeURIComponent(account.id) + "/skin.png";
+      const skinDeleteUrl = String(env.SUPABASE_URL).replace(/\\/+$/, "") + "/storage/v1/object/minecraft-skins/" + skinObjectPath;
+      let skinDeleteResponse;
+      try {
+        skinDeleteResponse = await fetch(skinDeleteUrl, {
+          method: "DELETE",
+          headers: {
+            "Authorization": "Bearer " + env.SUPABASE_SECRET_KEY,
+            "apikey": env.SUPABASE_SECRET_KEY
+          }
+        });
+      } catch (error) {
+        console.error("Supabase skin deletion request failed", error);
+        return json({ ok: false, error: "Le skin n'a pas pu être supprimé du stockage. Ton compte n'a pas été supprimé. Réessaie plus tard." }, 502, cors);
+      }
+      if (!skinDeleteResponse.ok && skinDeleteResponse.status !== 404) {
+        console.error("Supabase skin deletion failed", skinDeleteResponse.status);
+        return json({ ok: false, error: "Le skin n'a pas pu être supprimé du stockage. Ton compte n'a pas été supprimé. Réessaie plus tard." }, 502, cors);
+      }
       const timestamp = now();
       await env.DB.batch([
         env.DB.prepare("UPDATE account_deletion_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL").bind(timestamp, tokenHash),
