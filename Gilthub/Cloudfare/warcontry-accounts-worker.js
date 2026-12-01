@@ -375,6 +375,9 @@ async function handle(request, env) {
       if (!deletion || deletion.used_at || deletion.expires_at < now()) return json({ ok: false, error: "Ce lien est invalide, déjà utilisé ou expiré. Recommence la demande depuis ton compte." }, 400, cors);
       const account = await env.DB.prepare("SELECT id, email, username FROM accounts WHERE id = ?").bind(deletion.account_id).first();
       if (!account) return json({ ok: false, error: "Ce compte n'existe plus." }, 404, cors);
+      // Capture the linked Minecraft UUID so its verification/link records can also be removed.
+      const linkedMinecraft = await env.DB.prepare("SELECT minecraft_uuid FROM minecraft_links WHERE account_id = ?").bind(account.id).first();
+      const linkedUuid = linkedMinecraft?.minecraft_uuid || null;
       // Remove the account's custom skin from Supabase Storage before deleting the account record.
       // If storage cleanup fails, keep the account intact so the user can retry deletion.
       if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) {
@@ -410,14 +413,24 @@ async function handle(request, env) {
         env.DB.prepare("DELETE FROM account_preferences WHERE account_id = ?").bind(account.id),
         env.DB.prepare("DELETE FROM player_progress WHERE account_id = ?").bind(account.id),
         env.DB.prepare("DELETE FROM account_votes WHERE account_id = ?").bind(account.id),
+        env.DB.prepare("DELETE FROM calendar_claims WHERE account_id = ?").bind(account.id),
+        env.DB.prepare("DELETE FROM vote_rewards WHERE account_id = ?").bind(account.id),
+        env.DB.prepare("DELETE FROM minecraft_ip_verification_codes WHERE account_id = ?").bind(account.id),
+        ...(linkedUuid ? [
+          env.DB.prepare("DELETE FROM minecraft_link_codes WHERE minecraft_uuid = ?").bind(linkedUuid),
+          env.DB.prepare("DELETE FROM minecraft_ip_verification_codes WHERE minecraft_uuid = ?").bind(linkedUuid)
+        ] : []),
+        env.DB.prepare("DELETE FROM minecraft_links WHERE account_id = ?").bind(account.id),
         env.DB.prepare("DELETE FROM account_deletion_tokens WHERE account_id = ?").bind(account.id),
-        env.DB.prepare("DELETE FROM auth_rate_limits WHERE rate_key IN (?, ?, ?, ?, ?, ?)").bind(
+        env.DB.prepare("DELETE FROM auth_rate_limits WHERE rate_key IN (?, ?, ?, ?, ?, ?, ?, ?)").bind(
           "account-delete:" + account.id,
           "email-2fa:" + account.id,
           "password-change:" + account.id,
           "username:" + account.id,
           "email-change:" + account.id,
-          "login-email:" + String(account.email).toLowerCase()
+          "login-email:" + String(account.email).toLowerCase(),
+          "skin-upload:" + account.id,
+          "minecraft-login:" + String(account.username).toLowerCase()
         ),
         env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(account.id)
       ]);
