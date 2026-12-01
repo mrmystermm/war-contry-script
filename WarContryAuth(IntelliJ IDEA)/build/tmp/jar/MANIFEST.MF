@@ -1,9 +1,0 @@
-Manifest-Version: 1.0
-Specification-Title: warcountryauth
-Specification-Vendor: War Contry
-Specification-Version: 1
-Implementation-Title: WarContryAuth
-Implementation-Version: 1.0.0
-Implementation-Vendor: War Contry
-Implementation-Timestamp: 2026-11-25T22:16:05+0100
-
