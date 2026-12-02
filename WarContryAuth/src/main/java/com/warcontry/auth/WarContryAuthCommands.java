@@ -271,11 +271,14 @@ public final class WarContryAuthCommands {
 
     private static boolean giveMoney(ServerPlayer player, int amount) {
         try {
-            int result = player.server.getCommands().performPrefixedCommand(
-                    player.createCommandSourceStack(), "money add @s " + amount);
+            // JNL Economics utilise /money_add <joueur> <montant>.
+            // La commande est exécutée par le serveur (droits admin), pas par le joueur.
+            String command = "money_add " + player.getGameProfile().getName() + " " + amount;
+            var serverSource = player.server.createCommandSourceStack().withPermission(4);
+            int result = player.server.getCommands().performPrefixedCommand(serverSource, command);
             return result > 0;
         } catch (Exception exception) {
-            System.err.println("[War Contry Auth] Impossible d'exécuter la commande money : " + exception.getMessage());
+            System.err.println("[War Contry Auth] Impossible d'exécuter la commande money_add : " + exception.getMessage());
             return false;
         }
     }
