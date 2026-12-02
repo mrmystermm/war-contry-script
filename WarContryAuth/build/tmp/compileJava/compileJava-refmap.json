@@ -1,0 +1,14 @@
+{
+  "mappings": {
+    "com/warcontry/auth/mixin/PlayerInfoMixin": {
+      "getSkinLocation": "Lnet/minecraft/client/multiplayer/PlayerInfo;m_105337_()Lnet/minecraft/resources/ResourceLocation;"
+    }
+  },
+  "data": {
+    "searge": {
+      "com/warcontry/auth/mixin/PlayerInfoMixin": {
+        "getSkinLocation": "Lnet/minecraft/client/multiplayer/PlayerInfo;m_105337_()Lnet/minecraft/resources/ResourceLocation;"
+      }
+    }
+  }
+}
