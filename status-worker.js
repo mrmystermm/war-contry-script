@@ -8,6 +8,7 @@ const SERVICES = [
 const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...headers}});
 function cors(request){const origin=request.headers.get("Origin")||"";return ALLOWED_ORIGINS.includes(origin)?{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"GET,POST,DELETE,OPTIONS","Access-Control-Allow-Headers":"Content-Type,Authorization","Vary":"Origin"}:{};}
 async function probe(url,accept401=false){try{const response=await fetch(url,{headers:{"Cache-Control":"no-cache"},signal:AbortSignal.timeout(8000)});return {ok:response.ok||(accept401&&response.status===401),detail:"HTTP "+response.status};}catch(e){return {ok:false,detail:"Délai dépassé ou service inaccessible"};}}
+async function probeMinecraft(){try{const response=await fetch("https://api.mcsrvstat.us/3/play-warcontry.fr",{headers:{"Cache-Control":"no-cache"},signal:AbortSignal.timeout(10000)});if(!response.ok)return {ok:false,detail:"Service de vérification indisponible (HTTP "+response.status+")"};const data=await response.json();return {ok:data.online===true,detail:data.online===true?"En ligne · "+(data.players?.online??0)+" joueur(s) connecté(s)": "Serveur hors ligne ou inaccessible"};}catch(e){return {ok:false,detail:"Vérification Minecraft impossible"};}}
 async function getIncidents(env){try{return JSON.parse(await env.STATUS_KV.get("incidents")||"[]");}catch{return [];}}
 async function getOverrides(env){try{return JSON.parse(await env.STATUS_KV.get("overrides")||"{}");}catch{return {};}}
 async function handle(request,env){
@@ -17,7 +18,7 @@ async function handle(request,env){
  if(url.pathname==="/health")return json({ok:true,service:"warcontry-status"},200,headers);
  if(url.pathname==="/status"&&request.method==="GET"){
   const [mc,site,accounts,votes]=await Promise.all([
-   probe("https://api.mcsrvstat.us/3/play-warcontry.fr"),
+   probeMinecraft(),
    probe("https://play-warcontry.com/"),
    probe("https://warcontry-accounts.mr-mystermm.workers.dev/me",true),
    probe("https://warcontry-votes.mr-mystermm.workers.dev/leaderboard")
