@@ -23,9 +23,12 @@ async function getChecks(env){
  ]);
  return {minecraft:mc,website:site,accounts,votes};
 }
-async function sendDiscord(env,message){
+async function sendDiscord(env,message,mentionAdmins=false){
  if(!env.STATUS_DISCORD_WEBHOOK)return false;
- try{const r=await fetch(env.STATUS_DISCORD_WEBHOOK,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({content:message,allowed_mentions:{parse:[]}}),signal:AbortSignal.timeout(8000)});return r.ok;}catch{return false;}
+ const roleId="1508529353338650837";
+ const content=mentionAdmins?"<@&"+roleId+">\\n"+message:message;
+ const allowed_mentions=mentionAdmins?{parse:[],roles:[roleId]}:{parse:[]};
+ try{const r=await fetch(env.STATUS_DISCORD_WEBHOOK,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({content,allowed_mentions}),signal:AbortSignal.timeout(8000)});return r.ok;}catch{return false;}
 }
 async function sendEmail(env,subject,message){
  if(!env.BREVO_API_KEY)return false;
@@ -35,7 +38,7 @@ async function notify(env,service,recovered,detail,alreadySent={}){
  const title=recovered?"🟢 Service rétabli":"🔴 Panne détectée";
  const message=title+" — "+service.name+"\n"+detail+"\\nWar Contry · https://play-warcontry.com/statut";
  const subject=(recovered?"[War Contry] Service rétabli : ":"[War Contry] Panne : ")+service.name;
- const [discord,email]=await Promise.all([alreadySent.discord?Promise.resolve(true):sendDiscord(env,message),alreadySent.email?Promise.resolve(true):sendEmail(env,subject,message)]);
+ const [discord,email]=await Promise.all([alreadySent.discord?Promise.resolve(true):sendDiscord(env,message,!recovered),alreadySent.email?Promise.resolve(true):sendEmail(env,subject,message)]);
  return {discord,email};
 }
 async function monitor(env){
