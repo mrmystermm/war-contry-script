@@ -7,8 +7,8 @@ const SERVICES = [
 ];
 const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...headers}});
 function cors(request){const origin=request.headers.get("Origin")||"";return ALLOWED_ORIGINS.includes(origin)?{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"GET,POST,DELETE,OPTIONS","Access-Control-Allow-Headers":"Content-Type,Authorization","Vary":"Origin"}:{};}
-async function probe(url,accept401=false){try{const response=await fetch(url,{headers:{"Cache-Control":"no-cache"},signal:AbortSignal.timeout(8000)});return {ok:response.ok||(accept401&&response.status===401),detail:"HTTP "+response.status};}catch(e){return {ok:false,detail:"Délai dépassé ou service inaccessible"};}}
-async function probeMinecraft(){try{const response=await fetch("https://api.mcsrvstat.us/3/play-warcontry.fr",{headers:{"Cache-Control":"no-cache"},signal:AbortSignal.timeout(10000)});if(!response.ok)return {ok:false,detail:"Service de vérification indisponible (HTTP "+response.status+")"};const data=await response.json();return {ok:data.online===true,detail:data.online===true?"En ligne · "+(data.players?.online??0)+" joueur(s) connecté(s)": "Serveur hors ligne ou inaccessible"};}catch(e){return {ok:false,detail:"Vérification Minecraft impossible"};}}
+async function probe(url,accept401=false){try{const response=await fetch(url,{headers:{"Cache-Control":"no-cache","User-Agent":"WarContryStatusBot/1.0 (https://play-warcontry.com)"},signal:AbortSignal.timeout(8000)});return {ok:response.ok||(accept401&&response.status===401),detail:"HTTP "+response.status};}catch(e){return {ok:false,detail:"Délai dépassé ou service inaccessible"};}}
+async function probeMinecraft(){try{const response=await fetch("https://api.mcsrvstat.us/3/play-warcontry.fr",{headers:{"Cache-Control":"no-cache","User-Agent":"WarContryStatusBot/1.0 (https://play-warcontry.com)"},signal:AbortSignal.timeout(10000)});if(!response.ok)return {ok:false,status:response.status,detail:"Service de vérification indisponible (HTTP "+response.status+")"};const data=await response.json();return {ok:data.online===true,detail:data.online===true?"En ligne · "+(data.players?.online??0)+" joueur(s) connecté(s)": "Serveur hors ligne ou inaccessible"};}catch(e){return {ok:false,detail:"Vérification Minecraft impossible"};}}
 async function getIncidents(env){try{return JSON.parse(await env.STATUS_KV.get("incidents")||"[]");}catch{return [];}}
 async function getOverrides(env){try{return JSON.parse(await env.STATUS_KV.get("overrides")||"{}");}catch{return {};}}
 async function handle(request,env){
@@ -25,7 +25,7 @@ async function handle(request,env){
   ]);
   const checks={minecraft:mc,website:site,accounts,votes};
   const overrides=await getOverrides(env);
-  const services=SERVICES.map(s=>{const check=checks[s.id];const override=overrides[s.id];return {...s,status:override?.status|| (check.ok?"operational":"outage"),detail:override?.message||check.detail,manual:Boolean(override)};});
+  const services=SERVICES.map(s=>{const check=checks[s.id];const override=overrides[s.id];return {...s,status:override?.status||(check.ok?"operational":check.status===404?"degraded":"outage"),detail:override?.message||check.detail,manual:Boolean(override)};});
   return json({ok:true,checkedAt:new Date().toISOString(),services,incidents:(await getIncidents(env)).slice(0,20)},200,headers);
  }
  if(url.pathname.startsWith("/admin/")){
