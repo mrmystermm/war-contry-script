@@ -29,11 +29,11 @@ async function sendEmail(env,subject,message){
  if(!env.BREVO_API_KEY)return false;
  try{const r=await fetch("https://api.brevo.com/v3/smtp/email",{method:"POST",headers:{"api-key":env.BREVO_API_KEY,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({sender:{name:"War Contry",email:"noreply@play-warcontry.com"},to:ALERT_RECIPIENTS.map(email=>({email})),subject,textContent:message}),signal:AbortSignal.timeout(10000)});return r.ok;}catch{return false;}
 }
-async function notify(env,service,recovered,detail){
+async function notify(env,service,recovered,detail,alreadySent={}){
  const title=recovered?"🟢 Service rétabli":"🔴 Panne détectée";
  const message=title+" — "+service.name+"\\n"+detail+"\\nWar Contry · https://play-warcontry.com/statut";
  const subject=(recovered?"[War Contry] Service rétabli : ":"[War Contry] Panne : ")+service.name;
- const [discord,email]=await Promise.all([sendDiscord(env,message),sendEmail(env,subject,message)]);
+ const [discord,email]=await Promise.all([alreadySent.discord?Promise.resolve(true):sendDiscord(env,message),alreadySent.email?Promise.resolve(true):sendEmail(env,subject,message)]);
  return {discord,email};
 }
 async function monitor(env){
@@ -51,16 +51,16 @@ async function monitor(env){
    state.failureCount=(state.failureCount||0)+1;
    if(state.failureCount>=2){
     state.alerted=true;
-    const sent=await notify(env,service,false,detail);
     state.outageSent=state.outageSent||{discord:false,email:false};
+    const sent=await notify(env,service,false,detail,state.outageSent);
     state.outageSent.discord=state.outageSent.discord||sent.discord;
     state.outageSent.email=state.outageSent.email||sent.email;
    }
   }else{
    state.failureCount=0;
    if(state.alerted){
-    const sent=await notify(env,service,true,"Le service répond de nouveau correctement.");
     state.recoverySent=state.recoverySent||{discord:false,email:false};
+    const sent=await notify(env,service,true,"Le service répond de nouveau correctement.",state.recoverySent);
     state.recoverySent.discord=state.recoverySent.discord||sent.discord;
     state.recoverySent.email=state.recoverySent.email||sent.email;
     if(state.recoverySent.discord&&state.recoverySent.email){state.alerted=false;state.outageSent={discord:false,email:false};state.recoverySent={discord:false,email:false};}
