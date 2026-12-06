@@ -31,7 +31,7 @@ async function sendEmail(env,subject,message){
 }
 async function notify(env,service,recovered,detail,alreadySent={}){
  const title=recovered?"🟢 Service rétabli":"🔴 Panne détectée";
- const message=title+" — "+service.name+"\\n"+detail+"\\nWar Contry · https://play-warcontry.com/statut";
+ const message=title+" — "+service.name+"\n"+detail+"\\nWar Contry · https://play-warcontry.com/statut";
  const subject=(recovered?"[War Contry] Service rétabli : ":"[War Contry] Panne : ")+service.name;
  const [discord,email]=await Promise.all([alreadySent.discord?Promise.resolve(true):sendDiscord(env,message),alreadySent.email?Promise.resolve(true):sendEmail(env,subject,message)]);
  return {discord,email};
