@@ -12,6 +12,8 @@ async function probe(url,options={},fetcher=fetch){try{const response=await fetc
 async function probeMinecraft(){try{const response=await fetch("https://api.mcsrvstat.us/3/play-warcontry.fr",{headers:{"Cache-Control":"no-cache","User-Agent":"WarContryStatusBot/1.0 (https://play-warcontry.com)"},signal:AbortSignal.timeout(10000)});if(!response.ok)return {ok:false,status:response.status,detail:"Service de vérification indisponible (HTTP "+response.status+")"};const data=await response.json();return {ok:data.online===true,detail:data.online===true?"En ligne · "+(data.players?.online??0)+" joueur(s) connecté(s)":"Serveur hors ligne ou inaccessible"};}catch(e){return {ok:false,detail:"Vérification Minecraft impossible"};}}
 async function getIncidents(env){try{return JSON.parse(await env.STATUS_KV.get("incidents")||"[]");}catch{return [];}}
 async function getOverrides(env){try{return JSON.parse(await env.STATUS_KV.get("overrides")||"{}");}catch{return {};}}
+async function getMaintenances(env){try{return JSON.parse(await env.STATUS_KV.get("maintenance_schedule")||"[]");}catch{return [];}}
+function maintenanceFor(list,service,now=Date.now()){return list.find(m=>(m.scope==="all"||m.scope===service)&&Date.parse(m.startAt)<=now&&Date.parse(m.endAt)>now)||null;}
 async function getChecks(env){
  const [mc,site,accounts,votes]=await Promise.all([
   probeMinecraft(),
@@ -38,11 +40,11 @@ async function notify(env,service,recovered,detail,alreadySent={}){
 }
 async function monitor(env){
  if(!env.STATUS_KV)return;
- const [checks,overrides]=await Promise.all([getChecks(env),getOverrides(env)]);
+ const [checks,overrides,maintenances]=await Promise.all([getChecks(env),getOverrides(env),getMaintenances(env)]);
  let states={};try{states=JSON.parse(await env.STATUS_KV.get("alert_states")||"{}");}catch{}
  for(const service of SERVICES){
-  const check=checks[service.id],override=overrides[service.id];
-  if(override?.status==="maintenance"){if(!states[service.id])states[service.id]={failureCount:0,alerted:false};states[service.id].failureCount=0;continue;}
+  const check=checks[service.id],override=overrides[service.id],planned=maintenanceFor(maintenances,service.id);
+  if(planned||override?.status==="maintenance"){if(!states[service.id])states[service.id]={failureCount:0,alerted:false};states[service.id].failureCount=0;continue;}
   const healthy=override?override.status==="operational":check.ok;
   const detail=override?.message||check.detail;
   const state=states[service.id]||{failureCount:0,alerted:false};
@@ -78,9 +80,11 @@ async function handle(request,env){
  const url=new URL(request.url);
  if(url.pathname==="/health")return json({ok:true,service:"warcontry-status"},200,headers);
  if(url.pathname==="/status"&&request.method==="GET"){
-  const [checks,overrides]=await Promise.all([getChecks(env),getOverrides(env)]);
-  const services=SERVICES.map(s=>{const check=checks[s.id];const override=overrides[s.id];return {...s,status:override?.status||(check.ok?"operational":check.status===404?"degraded":"outage"),detail:override?.message||check.detail,manual:Boolean(override)};});
-  return json({ok:true,checkedAt:new Date().toISOString(),services,incidents:(await getIncidents(env)).slice(0,20)},200,headers);
+  const [checks,overrides,maintenances]=await Promise.all([getChecks(env),getOverrides(env),getMaintenances(env)]);
+  const now=Date.now();
+  const services=SERVICES.map(s=>{const check=checks[s.id];const override=overrides[s.id];const planned=maintenanceFor(maintenances,s.id,now);return {...s,status:planned?"maintenance":override?.status||(check.ok?"operational":check.status===404?"degraded":"outage"),detail:planned?(planned.message||"Maintenance planifiée · fin estimée : "+new Date(planned.endAt).toLocaleString("fr-FR")):override?.message||check.detail,manual:Boolean(override),maintenance:planned?{title:planned.title,startAt:planned.startAt,endAt:planned.endAt}:null};});
+  const upcoming=maintenances.filter(m=>Date.parse(m.endAt)>now).sort((a,b)=>Date.parse(a.startAt)-Date.parse(b.startAt));
+  return json({ok:true,checkedAt:new Date().toISOString(),services,maintenances:upcoming,incidents:(await getIncidents(env)).slice(0,20)},200,headers);
  }
  if(url.pathname.startsWith("/admin/")){
   const token=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"");
@@ -97,6 +101,28 @@ async function handle(request,env){
    incidents.unshift({title:SERVICES.find(s=>s.id===body.service).name,message:String(body.message||"Statut mis à jour").slice(0,240),status:body.status,createdAt:new Date().toISOString()});
    await env.STATUS_KV.put("incidents",JSON.stringify(incidents.slice(0,50)));
    return json({ok:true},200,headers);
+  }
+  if(url.pathname==="/admin/maintenance"&&request.method==="POST"){
+   const body=await request.json().catch(()=>null);
+   const scopes=["all",...SERVICES.map(s=>s.id)];
+   const start=Date.parse(body?.startAt),end=Date.parse(body?.endAt);
+   if(!body||!scopes.includes(body.scope)||!body.title||!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end-start>30*24*60*60*1000)return json({ok:false,error:"Paramètres invalides. Vérifie le service, le titre, les dates et une durée maximale de 30 jours."},400,headers);
+   const list=await getMaintenances(env);
+   const item={id:crypto.randomUUID(),scope:body.scope,title:String(body.title).slice(0,120),message:String(body.message||"Maintenance planifiée").slice(0,500),startAt:new Date(start).toISOString(),endAt:new Date(end).toISOString(),createdAt:new Date().toISOString()};
+   list.push(item);
+   await env.STATUS_KV.put("maintenance_schedule",JSON.stringify(list));
+   const incidents=await getIncidents(env);
+   incidents.unshift({title:item.title,message:item.message+" · Du "+new Date(start).toLocaleString("fr-FR")+" au "+new Date(end).toLocaleString("fr-FR"),status:"maintenance",createdAt:new Date().toISOString()});
+   await env.STATUS_KV.put("incidents",JSON.stringify(incidents.slice(0,50)));
+   return json({ok:true,maintenance:item},200,headers);
+  }
+  if(url.pathname==="/admin/maintenance"&&request.method==="GET")return json({ok:true,maintenances:await getMaintenances(env)},200,headers);
+  if(url.pathname==="/admin/maintenance"&&request.method==="DELETE"){
+   const body=await request.json().catch(()=>({}));
+   const list=await getMaintenances(env);
+   const next=body?.id?list.filter(m=>m.id!==body.id):[];
+   await env.STATUS_KV.put("maintenance_schedule",JSON.stringify(next));
+   return json({ok:true,maintenances:next},200,headers);
   }
   if(url.pathname==="/admin/incident"&&request.method==="POST"){
    const body=await request.json().catch(()=>null);
