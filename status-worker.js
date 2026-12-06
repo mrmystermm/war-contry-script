@@ -87,7 +87,7 @@ async function handle(request,env){
   return json({ok:true,checkedAt:new Date().toISOString(),services,maintenances:upcoming,incidents:(await getIncidents(env)).slice(0,20)},200,headers);
  }
  if(url.pathname.startsWith("/admin/")){
-  const token=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"");
+  const token=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
   if(!env.STATUS_ADMIN_TOKEN||token!==env.STATUS_ADMIN_TOKEN)return json({ok:false,error:"Non autorisé"},401,headers);
   if(!env.STATUS_KV)return json({ok:false,error:"Binding STATUS_KV manquant"},500,headers);
   if(url.pathname==="/admin/override"&&request.method==="POST"){
