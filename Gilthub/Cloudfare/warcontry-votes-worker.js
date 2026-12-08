@@ -2,6 +2,7 @@ const ALLOWED_ORIGINS = new Set(["https://play-warcontry.com", "https://www.play
 const API = "https://serveur-prive.net/api/v1/servers";
 const VOTE_URL = "https://serveur-prive.net/minecraft/war-contry/vote";
 const SESSION_TTL_SECONDS = 900;
+const SP_VOTE_COOLDOWN_SECONDS = 90 * 60;
 const VOTE_LOOKBACK_SECONDS = 89 * 60;
 const EXTERNAL_COOLDOWNS = {
   "planet-minecraft": 24 * 60 * 60,
@@ -243,6 +244,22 @@ export default {
         }, 200, origin);
       }
 
+      if (url.pathname === "/sp/cooldown" && request.method === "GET") {
+        const account = await authenticatedAccount(request, env);
+        if (!account) return json({ ok: false, error: "Connecte-toi à ton compte War Contry." }, 401, origin);
+        const row = await env.ACCOUNT_DB.prepare(
+          "SELECT voted_at FROM account_votes WHERE account_id = ? AND source = 'serveur-prive' ORDER BY voted_at DESC LIMIT 1"
+        ).bind(account.id).first();
+        const lastVotedAt = Number(row?.voted_at || 0);
+        const nextAvailableAt = lastVotedAt ? lastVotedAt + SP_VOTE_COOLDOWN_SECONDS : 0;
+        return json({
+          ok: true,
+          last_voted_at: lastVotedAt || null,
+          next_available_at: nextAvailableAt || null,
+          seconds_left: Math.max(0, nextAvailableAt - now())
+        }, 200, origin);
+      }
+
       if (url.pathname === "/external/start" && request.method === "POST") {
         const account = await authenticatedAccount(request, env);
         if (!account) return json({ ok: false, error: "Connecte-toi à ton compte War Contry." }, 401, origin);
@@ -294,7 +311,21 @@ export default {
       if (url.pathname === "/start" && request.method === "POST") {
         const account = await authenticatedAccount(request, env);
         if (!account) return json({ ok: false, error: "Connecte-toi à ton compte War Contry pour voter." }, 401, origin);
-
+        const lastVote = await env.ACCOUNT_DB.prepare(
+          "SELECT voted_at FROM account_votes WHERE account_id = ? AND source = 'serveur-prive' ORDER BY voted_at DESC LIMIT 1"
+        ).bind(account.id).first();
+        const lastVotedAt = Number(lastVote?.voted_at || 0);
+        const nextAvailableAt = lastVotedAt ? lastVotedAt + SP_VOTE_COOLDOWN_SECONDS : 0;
+        const secondsLeft = Math.max(0, nextAvailableAt - now());
+        if (secondsLeft > 0) {
+          return json({
+            ok: false,
+            error: "Tu as déjà voté sur Serveur Privé. Réessaie dans " + Math.ceil(secondsLeft / 60) + " minute(s).",
+            last_voted_at: lastVotedAt,
+            next_available_at: nextAvailableAt,
+            seconds_left: secondsLeft
+          }, 429, origin);
+        }
         const pseudo = String(account.username || "").trim();
         if (!/^[A-Za-z0-9_]{3,16}$/.test(pseudo)) {
           return json({ ok: false, error: "Le pseudo Minecraft associé à ton compte est invalide. Modifie-le dans ton compte War Contry." }, 400, origin);
@@ -326,7 +357,20 @@ export default {
 
         if (session.status === "confirmed") {
           await processRewardDraws(env, account.id, new Date(Number(session.voted_at || session.created_at) * 1000).toISOString().slice(0, 7));
-          return json({ ok: true, status: "confirmed", pseudo: session.pseudo }, 200, origin);
+          const lastVote = await env.ACCOUNT_DB.prepare(
+            "SELECT voted_at FROM account_votes WHERE account_id = ? AND source = 'serveur-prive' ORDER BY voted_at DESC LIMIT 1"
+          ).bind(account.id).first();
+          const lastVotedAt = Number(lastVote?.voted_at || 0);
+          const nextAvailableAt = lastVotedAt ? lastVotedAt + SP_VOTE_COOLDOWN_SECONDS : 0;
+          return json({
+            ok: true,
+            status: "confirmed",
+            pseudo: session.pseudo,
+            voted_at: Number(session.voted_at || 0),
+            last_voted_at: lastVotedAt || null,
+            next_available_at: nextAvailableAt || null,
+            seconds_left: Math.max(0, nextAvailableAt - now())
+          }, 200, origin);
         }
 
         const timestamp = now();
@@ -363,7 +407,16 @@ export default {
               "INSERT OR IGNORE INTO sp_votes (pseudo, voted_at, next_vote_seconds, source) VALUES (?, ?, 0, 'serveur-prive')"
             ).bind(session.pseudo, votedAt)
           ]);
-          return json({ ok: true, status: "confirmed", pseudo: session.pseudo }, 200, origin);
+          const nextAvailableAt = votedAt + SP_VOTE_COOLDOWN_SECONDS;
+          return json({
+            ok: true,
+            status: "confirmed",
+            pseudo: session.pseudo,
+            voted_at: votedAt,
+            last_voted_at: votedAt,
+            next_available_at: nextAvailableAt,
+            seconds_left: Math.max(0, nextAvailableAt - now())
+          }, 200, origin);
         }
 
         return json({
