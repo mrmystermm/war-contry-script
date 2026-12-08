@@ -3,8 +3,8 @@
     {
       "type": "bitmap",
       "file": "warcountryauth:font/badges.png",
-      "height": 16,
-      "ascent": 12,
+      "height": 8,
+      "ascent": 7,
       "chars": [
         "",
         "",
