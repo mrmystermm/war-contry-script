@@ -1,0 +1,15 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "warcountryauth:font/badges.png",
+      "height": 16,
+      "ascent": 12,
+      "chars": [
+        "",
+        "",
+        ""
+      ]
+    }
+  ]
+}
