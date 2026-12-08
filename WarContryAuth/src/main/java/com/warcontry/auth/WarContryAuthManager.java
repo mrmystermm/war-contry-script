@@ -5,6 +5,7 @@ import java.util.Set;
 import java.util.UUID;
 import net.minecraft.network.chat.Component;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.network.chat.MutableComponent;
 
 public class WarContryAuthManager {
 
@@ -47,7 +48,7 @@ public class WarContryAuthManager {
         BadgeInfo badge = BADGES.get(playerUuid);
         Component name = Component.literal(username).withStyle(style -> style.withColor(badge == null ? 0xFFFFFF : badge.color()));
         if (badge == null) return name;
-        Component plaque = Component.literal("[ " + badge.name().toUpperCase(java.util.Locale.ROOT) + " ] ")
+        MutableComponent plaque = Component.literal("[ " + badge.name().toUpperCase(java.util.Locale.ROOT) + " ] ")
                 .withStyle(style -> style.withColor(badge.color()).withBold(true));
         return plaque.append(name);
     }
