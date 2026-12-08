@@ -24,6 +24,9 @@ public class WarContryAuthManager {
     private static final ResourceLocation BADGE_FONT =
             new ResourceLocation(WarContryAuth.MOD_ID, "badges");
 
+    private static final ResourceLocation DEFAULT_FONT =
+            new ResourceLocation("minecraft", "default");
+
     public record BadgeInfo(String id, String name, int color) {}
 
     private WarContryAuthManager() {
@@ -73,8 +76,11 @@ public class WarContryAuthManager {
         int usernameColor = badge == null ? 0xFFFFFF
                 : ("owner".equals(badge.id()) ? 0xFFFFFF : badge.color());
 
+        // Explicitly restore Minecraft's default font for the username.
+        // Without this, the custom badge font can be inherited by appended text,
+        // causing every character in the player's name to render as a missing glyph.
         MutableComponent name = Component.literal(username)
-                .withStyle(style -> style.withColor(usernameColor));
+                .setStyle(Style.EMPTY.withColor(usernameColor).withFont(DEFAULT_FONT));
 
         if (badge == null) return name;
 
@@ -85,7 +91,10 @@ public class WarContryAuthManager {
         MutableComponent plaque = Component.literal(glyphCharacter)
                 .setStyle(Style.EMPTY.withFont(BADGE_FONT));
 
-        return plaque.append(Component.literal(" ")).append(name);
+        MutableComponent separator = Component.literal(" ")
+                .setStyle(Style.EMPTY.withFont(DEFAULT_FONT));
+
+        return plaque.append(separator).append(name);
     }
 
     public static boolean isAuthenticated(UUID playerUuid) {
