@@ -31,6 +31,25 @@ public class WarContryAuthEvents {
         var account = response.getAsJsonObject("account");
         if (!account.has("username") || account.get("username").isJsonNull()) return;
         WarContryAuthManager.setWarContryUsername(player.getUUID(), account.get("username").getAsString());
+        if (account.has("badge") && account.get("badge").isJsonObject()) {
+            JsonObject badge = account.getAsJsonObject("badge");
+            String badgeId = badge.has("id") ? badge.get("id").getAsString() : "";
+            String badgeLabel = badge.has("label") ? badge.get("label").getAsString() : "";
+            int badgeColor = 0xFFFFFF;
+            try {
+                if (badge.has("color")) badgeColor = Integer.parseInt(badge.get("color").getAsString().replace("#", ""), 16);
+            } catch (NumberFormatException ignored) {
+                badgeColor = 0xFFFFFF;
+            }
+            WarContryAuthManager.setBadge(player.getUUID(), badgeId, badgeLabel, badgeColor);
+        } else {
+            WarContryAuthManager.removeBadge(player.getUUID());
+        }
+        WarContryAuthManager.Badge badge = WarContryAuthManager.getBadge(player.getUUID());
+        WarContryAuthNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(),
+                new WarContryAuthBadgePacket(player.getUUID(),
+                        badge == null ? "" : badge.label(),
+                        badge == null ? 0xFFFFFF : badge.color()));
         player.refreshDisplayName();
         player.refreshTabListName();
         loadMinecraftSkin(player);
@@ -111,7 +130,15 @@ public class WarContryAuthEvents {
     public static void onPlayerNameFormat(PlayerEvent.NameFormat event) {
         String username = WarContryAuthManager.getWarContryUsername(event.getEntity().getUUID());
         if (username != null && !username.isBlank()) {
-            event.setDisplayname(Component.literal(username));
+            WarContryAuthManager.Badge badge = WarContryAuthManager.getBadge(event.getEntity().getUUID());
+            Component name = Component.literal(username).withStyle(style -> style.withColor(
+                    net.minecraft.network.chat.TextColor.fromRgb(badge == null ? 0xFFFFFF : badge.color())));
+            if (badge != null) {
+                Component prefix = Component.literal("[" + badge.label() + "] ")
+                        .withStyle(style -> style.withBold(true).withColor(net.minecraft.network.chat.TextColor.fromRgb(badge.color())));
+                name = prefix.append(name);
+            }
+            event.setDisplayname(name);
         }
     }
 
@@ -119,7 +146,15 @@ public class WarContryAuthEvents {
     public static void onPlayerTabListNameFormat(PlayerEvent.TabListNameFormat event) {
         String username = WarContryAuthManager.getWarContryUsername(event.getEntity().getUUID());
         if (username != null && !username.isBlank()) {
-            event.setDisplayName(Component.literal(username));
+            WarContryAuthManager.Badge badge = WarContryAuthManager.getBadge(event.getEntity().getUUID());
+            Component name = Component.literal(username).withStyle(style -> style.withColor(
+                    net.minecraft.network.chat.TextColor.fromRgb(badge == null ? 0xFFFFFF : badge.color())));
+            if (badge != null) {
+                Component prefix = Component.literal("[" + badge.label() + "] ")
+                        .withStyle(style -> style.withBold(true).withColor(net.minecraft.network.chat.TextColor.fromRgb(badge.color())));
+                name = prefix.append(name);
+            }
+            event.setDisplayName(name);
         }
     }
 
@@ -133,6 +168,13 @@ public class WarContryAuthEvents {
                     PacketDistributor.PLAYER.with(() -> player),
                     new WarContryAuthSkinPacket(entry.getKey(), entry.getValue())
             );
+        }
+        for (ServerPlayer online : player.server.getPlayerList().getPlayers()) {
+            WarContryAuthManager.Badge badge = WarContryAuthManager.getBadge(online.getUUID());
+            if (badge != null) {
+                WarContryAuthNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                        new WarContryAuthBadgePacket(online.getUUID(), badge.label(), badge.color()));
+            }
         }
         SocketAddress remoteAddress = player.connection.connection.getRemoteAddress();
         InetSocketAddress inetAddress = remoteAddress instanceof InetSocketAddress address ? address : null;
@@ -266,6 +308,9 @@ public class WarContryAuthEvents {
         WarContryAuthManager.unauthenticate(player.getUUID());
         WarContryAuthManager.removeWarContryUsername(player.getUUID());
         SKIN_CACHE.remove(player.getUUID());
+        WarContryAuthManager.removeBadge(player.getUUID());
+        WarContryAuthNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(),
+                new WarContryAuthBadgePacket(player.getUUID(), "", 0xFFFFFF));
         WarContryAuthNetwork.CHANNEL.send(
                 PacketDistributor.ALL.noArg(),
                 new WarContryAuthSkinPacket(player.getUUID(), "")
