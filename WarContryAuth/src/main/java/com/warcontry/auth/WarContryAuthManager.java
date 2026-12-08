@@ -13,6 +13,10 @@ public class WarContryAuthManager {
     private static final ConcurrentHashMap<UUID, String> WARCONTRY_USERNAMES =
             new ConcurrentHashMap<>();
 
+    public record Badge(String id, String label, int color) {}
+
+    private static final ConcurrentHashMap<UUID, Badge> BADGES = new ConcurrentHashMap<>();
+
     private static final ConcurrentHashMap<UUID, String> PENDING_2FA =
             new ConcurrentHashMap<>();
 
@@ -31,6 +35,22 @@ public class WarContryAuthManager {
 
     public static String getWarContryUsername(UUID playerUuid) {
         return WARCONTRY_USERNAMES.get(playerUuid);
+    }
+
+    public static void setBadge(UUID playerUuid, String id, String label, int color) {
+        if (id == null || id.isBlank() || label == null || label.isBlank()) {
+            BADGES.remove(playerUuid);
+            return;
+        }
+        BADGES.put(playerUuid, new Badge(id, label, color));
+    }
+
+    public static Badge getBadge(UUID playerUuid) {
+        return BADGES.get(playerUuid);
+    }
+
+    public static void removeBadge(UUID playerUuid) {
+        BADGES.remove(playerUuid);
     }
 
     public static boolean isAuthenticated(UUID playerUuid) {
@@ -59,5 +79,6 @@ public class WarContryAuthManager {
     }
     public static void removeWarContryUsername(UUID playerUuid) {
         WARCONTRY_USERNAMES.remove(playerUuid);
+        BADGES.remove(playerUuid);
     }
 }
