@@ -1,0 +1,10 @@
+Manifest-Version: 1.0
+Specification-Title: warcountryauth
+Specification-Vendor: War Contry
+Specification-Version: 1
+Implementation-Title: WarContryAuth
+Implementation-Version: 1.0.5
+Implementation-Vendor: War Contry
+Implementation-Timestamp: 2026-12-02T16:33:05+0100
+MixinConfigs: warcountryauth.mixins.json
+
