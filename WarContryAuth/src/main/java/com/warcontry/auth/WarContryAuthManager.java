@@ -1,11 +1,12 @@
-
 package com.warcontry.auth;
 
 import java.util.Set;
 import java.util.UUID;
-import net.minecraft.network.chat.Component;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.resources.ResourceLocation;
 
 public class WarContryAuthManager {
 
@@ -17,7 +18,12 @@ public class WarContryAuthManager {
 
     private static final ConcurrentHashMap<UUID, String> PENDING_2FA =
             new ConcurrentHashMap<>();
+
     private static final ConcurrentHashMap<UUID, BadgeInfo> BADGES = new ConcurrentHashMap<>();
+
+    private static final ResourceLocation BADGE_FONT =
+            new ResourceLocation(WarContryAuth.MOD_ID, "badges");
+
     public record BadgeInfo(String id, String name, int color) {}
 
     private WarContryAuthManager() {
@@ -42,15 +48,44 @@ public class WarContryAuthManager {
         else BADGES.put(playerUuid, new BadgeInfo(id, name, color));
     }
 
-    public static BadgeInfo getBadge(UUID playerUuid) { return BADGES.get(playerUuid); }
+    public static BadgeInfo getBadge(UUID playerUuid) {
+        return BADGES.get(playerUuid);
+    }
+
+    private static int getBadgeGlyph(String badgeId) {
+        return switch (badgeId) {
+            case "owner" -> 0xE000;
+            case "responsable_staff" -> 0xE001;
+            case "administrateur" -> 0xE002;
+            case "moderateur" -> 0xE003;
+            case "super_moderateur" -> 0xE004;
+            case "helper" -> 0xE005;
+            case "s1" -> 0xE006;
+            case "og" -> 0xE007;
+            case "riche" -> 0xE008;
+            default -> -1;
+        };
+    }
 
     public static Component formatPlayerName(UUID playerUuid, String username) {
         BadgeInfo badge = BADGES.get(playerUuid);
-        Component name = Component.literal(username).withStyle(style -> style.withColor(badge == null ? 0xFFFFFF : badge.color()));
+
+        int usernameColor = badge == null ? 0xFFFFFF
+                : ("owner".equals(badge.id()) ? 0xFFFFFF : badge.color());
+
+        MutableComponent name = Component.literal(username)
+                .withStyle(style -> style.withColor(usernameColor));
+
         if (badge == null) return name;
-        MutableComponent plaque = Component.literal("[ " + badge.name().toUpperCase(java.util.Locale.ROOT) + " ] ")
-                .withStyle(style -> style.withColor(badge.color()).withBold(true));
-        return plaque.append(name);
+
+        int glyph = getBadgeGlyph(badge.id());
+        if (glyph < 0) return name;
+
+        String glyphCharacter = new String(Character.toChars(glyph));
+        MutableComponent plaque = Component.literal(glyphCharacter)
+                .setStyle(Style.EMPTY.withFont(BADGE_FONT));
+
+        return plaque.append(Component.literal(" ")).append(name);
     }
 
     public static boolean isAuthenticated(UUID playerUuid) {
@@ -66,7 +101,6 @@ public class WarContryAuthManager {
         if (challengeId == null || challengeId.isBlank()) {
             throw new IllegalArgumentException("Identifiant 2FA invalide.");
         }
-
         PENDING_2FA.put(playerUuid, challengeId);
     }
 
@@ -77,6 +111,7 @@ public class WarContryAuthManager {
     public static void clearPending2FA(UUID playerUuid) {
         PENDING_2FA.remove(playerUuid);
     }
+
     public static void removeWarContryUsername(UUID playerUuid) {
         WARCONTRY_USERNAMES.remove(playerUuid);
         BADGES.remove(playerUuid);
