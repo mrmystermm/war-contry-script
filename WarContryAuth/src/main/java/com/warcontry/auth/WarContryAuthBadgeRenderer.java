@@ -22,7 +22,13 @@ public final class WarContryAuthBadgeRenderer {
 
         Component name = event.getContent().copy()
                 .withStyle(style -> style.withColor(TextColor.fromRgb(badge.color())));
-        Component prefix = Component.literal("[" + badge.label() + "] ")
+        String prefixText = "[" + badge.label() + "] ";
+        if (event.getContent().getString().startsWith(prefixText)) {
+            event.setContent(event.getContent().copy()
+                    .withStyle(style -> style.withColor(TextColor.fromRgb(badge.color()))));
+            return;
+        }
+        Component prefix = Component.literal(prefixText)
                 .withStyle(style -> style.withBold(true)
                         .withColor(TextColor.fromRgb(badge.color())));
         event.setContent(prefix.append(name));
