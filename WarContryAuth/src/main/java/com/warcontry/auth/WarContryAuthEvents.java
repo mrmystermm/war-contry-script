@@ -8,6 +8,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.ServerChatEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.network.PacketDistributor;
@@ -156,6 +157,16 @@ public class WarContryAuthEvents {
             }
             event.setDisplayName(name);
         }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerChatBadgeColor(ServerChatEvent event) {
+        WarContryAuthManager.Badge badge =
+                WarContryAuthManager.getBadge(event.getPlayer().getUUID());
+        if (badge == null) return;
+        event.setMessage(event.getMessage().copy()
+                .withStyle(style -> style.withColor(
+                        net.minecraft.network.chat.TextColor.fromRgb(badge.color()))));
     }
 
     @SubscribeEvent
