@@ -375,33 +375,6 @@ async function handle(request, env) {
       if (!deletion || deletion.used_at || deletion.expires_at < now()) return json({ ok: false, error: "Ce lien est invalide, déjà utilisé ou expiré. Recommence la demande depuis ton compte." }, 400, cors);
       const account = await env.DB.prepare("SELECT id, email, username FROM accounts WHERE id = ?").bind(deletion.account_id).first();
       if (!account) return json({ ok: false, error: "Ce compte n'existe plus." }, 404, cors);
-      // Capture the linked Minecraft UUID so its verification/link records can also be removed.
-      const linkedMinecraft = await env.DB.prepare("SELECT minecraft_uuid FROM minecraft_links WHERE account_id = ?").bind(account.id).first();
-      const linkedUuid = linkedMinecraft?.minecraft_uuid || null;
-      // Remove the account's custom skin from Supabase Storage before deleting the account record.
-      // If storage cleanup fails, keep the account intact so the user can retry deletion.
-      if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) {
-        return json({ ok: false, error: "La suppression du skin n'a pas pu être vérifiée. Réessaie plus tard." }, 503, cors);
-      }
-      const skinObjectPath = encodeURIComponent(account.id) + "/skin.png";
-      const skinDeleteUrl = String(env.SUPABASE_URL).replace(/\/+$/, "") + "/storage/v1/object/minecraft-skins/" + skinObjectPath;
-      let skinDeleteResponse;
-      try {
-        skinDeleteResponse = await fetch(skinDeleteUrl, {
-          method: "DELETE",
-          headers: {
-            "Authorization": "Bearer " + env.SUPABASE_SECRET_KEY,
-            "apikey": env.SUPABASE_SECRET_KEY
-          }
-        });
-      } catch (error) {
-        console.error("Supabase skin deletion request failed", error);
-        return json({ ok: false, error: "Le skin n'a pas pu être supprimé du stockage. Ton compte n'a pas été supprimé. Réessaie plus tard." }, 502, cors);
-      }
-      if (!skinDeleteResponse.ok && skinDeleteResponse.status !== 404) {
-        console.error("Supabase skin deletion failed", skinDeleteResponse.status);
-        return json({ ok: false, error: "Le skin n'a pas pu être supprimé du stockage. Ton compte n'a pas été supprimé. Réessaie plus tard." }, 502, cors);
-      }
       const timestamp = now();
       await env.DB.batch([
         env.DB.prepare("UPDATE account_deletion_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL").bind(timestamp, tokenHash),
@@ -413,24 +386,14 @@ async function handle(request, env) {
         env.DB.prepare("DELETE FROM account_preferences WHERE account_id = ?").bind(account.id),
         env.DB.prepare("DELETE FROM player_progress WHERE account_id = ?").bind(account.id),
         env.DB.prepare("DELETE FROM account_votes WHERE account_id = ?").bind(account.id),
-        env.DB.prepare("DELETE FROM calendar_claims WHERE account_id = ?").bind(account.id),
-        env.DB.prepare("DELETE FROM vote_rewards WHERE account_id = ?").bind(account.id),
-        env.DB.prepare("DELETE FROM minecraft_ip_verification_codes WHERE account_id = ?").bind(account.id),
-        ...(linkedUuid ? [
-          env.DB.prepare("DELETE FROM minecraft_link_codes WHERE minecraft_uuid = ?").bind(linkedUuid),
-          env.DB.prepare("DELETE FROM minecraft_ip_verification_codes WHERE minecraft_uuid = ?").bind(linkedUuid)
-        ] : []),
-        env.DB.prepare("DELETE FROM minecraft_links WHERE account_id = ?").bind(account.id),
         env.DB.prepare("DELETE FROM account_deletion_tokens WHERE account_id = ?").bind(account.id),
-        env.DB.prepare("DELETE FROM auth_rate_limits WHERE rate_key IN (?, ?, ?, ?, ?, ?, ?, ?)").bind(
+        env.DB.prepare("DELETE FROM auth_rate_limits WHERE rate_key IN (?, ?, ?, ?, ?, ?)").bind(
           "account-delete:" + account.id,
           "email-2fa:" + account.id,
           "password-change:" + account.id,
           "username:" + account.id,
           "email-change:" + account.id,
-          "login-email:" + String(account.email).toLowerCase(),
-          "skin-upload:" + account.id,
-          "minecraft-login:" + String(account.username).toLowerCase()
+          "login-email:" + String(account.email).toLowerCase()
         ),
         env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(account.id)
       ]);
@@ -922,6 +885,50 @@ async function handle(request, env) {
         "UPDATE vote_rewards SET status = 'delivered', delivered_at = ?, delivery_reference = ? WHERE id = ? AND account_id = ? AND status = 'pending' AND delivery_reference LIKE 'lease:%'"
       ).bind(now(), "minecraft:" + minecraftUuid, rewardId, linked.account_id).run();
       return json({ ok: true, updated: !!updated.meta && updated.meta.changes === 1 }, 200, cors);
+    }
+
+    if (route === "/devices" && request.method === "GET") {
+      const account = await authenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: "Session expirée. Reconnecte-toi." }, 401, cors);
+      const result = await env.DB.prepare(
+        "SELECT id, device_name, created_at, last_seen_at FROM account_devices WHERE account_id = ? AND revoked_at IS NULL ORDER BY last_seen_at DESC"
+      ).bind(account.id).all();
+      return json({ ok: true, devices: result.results || [] }, 200, cors);
+    }
+
+    if (route === "/device-revoke" && request.method === "POST") {
+      const account = await authenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: "Session expirée. Reconnecte-toi." }, 401, cors);
+      const data = await readJson(request);
+      const deviceId = String(data.deviceId || "");
+      if (!/^[0-9a-f-]{36}$/i.test(deviceId)) return json({ ok: false, error: "Appareil invalide." }, 400, cors);
+      const result = await env.DB.prepare(
+        "UPDATE account_devices SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL"
+      ).bind(now(), deviceId, account.id).run();
+      if (!result.meta || result.meta.changes !== 1) return json({ ok: false, error: "Appareil introuvable ou déjà retiré." }, 404, cors);
+      return json({ ok: true, message: "Appareil retiré des appareils reconnus." }, 200, cors);
+    }
+
+    if (route === "/device-register" && request.method === "POST") {
+      const account = await authenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: "Session expirée. Reconnecte-toi." }, 401, cors);
+      const data = await readJson(request);
+      const deviceId = String(data.deviceId || "");
+      const deviceName = String(data.deviceName || "Appareil").trim().slice(0, 60) || "Appareil";
+      if (!/^[A-Za-z0-9_-]{32,100}$/.test(deviceId)) return json({ ok: false, error: "Identifiant d'appareil invalide." }, 400, cors);
+      const deviceHash = await sha256(deviceId);
+      const timestamp = now();
+      const existing = await env.DB.prepare("SELECT id FROM account_devices WHERE account_id = ? AND device_id_hash = ? AND revoked_at IS NULL").bind(account.id, deviceHash).first();
+      if (!existing) {
+        const count = await env.DB.prepare("SELECT COUNT(*) AS count FROM account_devices WHERE account_id = ? AND revoked_at IS NULL").bind(account.id).first();
+        if (Number(count && count.count || 0) >= 20) return json({ ok: false, error: "Tu as atteint la limite de 20 appareils reconnus. Retire un ancien appareil depuis les paramètres de sécurité." }, 409, cors);
+        await env.DB.prepare("INSERT INTO account_devices (id, account_id, device_id_hash, device_name, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)")
+          .bind(crypto.randomUUID(), account.id, deviceHash, deviceName, timestamp, timestamp).run();
+      } else {
+        await env.DB.prepare("UPDATE account_devices SET device_name = ?, last_seen_at = ? WHERE id = ? AND account_id = ?")
+          .bind(deviceName, timestamp, existing.id, account.id).run();
+      }
+      return json({ ok: true, recognized: true, message: "Cet appareil est maintenant reconnu." }, 200, cors);
     }
 
     if (route === "/me" && request.method === "GET") {
