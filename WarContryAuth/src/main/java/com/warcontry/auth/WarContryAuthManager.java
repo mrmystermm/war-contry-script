@@ -3,6 +3,7 @@ package com.warcontry.auth;
 
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.network.chat.Component;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class WarContryAuthManager {
@@ -15,6 +16,8 @@ public class WarContryAuthManager {
 
     private static final ConcurrentHashMap<UUID, String> PENDING_2FA =
             new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, BadgeInfo> BADGES = new ConcurrentHashMap<>();
+    public record BadgeInfo(String id, String name, int color) {}
 
     private WarContryAuthManager() {
     }
@@ -31,6 +34,22 @@ public class WarContryAuthManager {
 
     public static String getWarContryUsername(UUID playerUuid) {
         return WARCONTRY_USERNAMES.get(playerUuid);
+    }
+
+    public static void setBadge(UUID playerUuid, String id, String name, int color) {
+        if (id == null || id.isBlank() || "none".equals(id)) BADGES.remove(playerUuid);
+        else BADGES.put(playerUuid, new BadgeInfo(id, name, color));
+    }
+
+    public static BadgeInfo getBadge(UUID playerUuid) { return BADGES.get(playerUuid); }
+
+    public static Component formatPlayerName(UUID playerUuid, String username) {
+        BadgeInfo badge = BADGES.get(playerUuid);
+        Component name = Component.literal(username).withStyle(style -> style.withColor(badge == null ? 0xFFFFFF : badge.color()));
+        if (badge == null) return name;
+        Component plaque = Component.literal("[ " + badge.name().toUpperCase(java.util.Locale.ROOT) + " ] ")
+                .withStyle(style -> style.withColor(badge.color()).withBold(true));
+        return plaque.append(name);
     }
 
     public static boolean isAuthenticated(UUID playerUuid) {
@@ -59,5 +78,6 @@ public class WarContryAuthManager {
     }
     public static void removeWarContryUsername(UUID playerUuid) {
         WARCONTRY_USERNAMES.remove(playerUuid);
+        BADGES.remove(playerUuid);
     }
 }
