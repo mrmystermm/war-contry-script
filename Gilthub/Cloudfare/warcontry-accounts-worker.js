@@ -4,6 +4,18 @@ const SESSION_TTL = 30 * 24 * 60 * 60;
 const VERIFY_TTL = 24 * 60 * 60;
 const RESET_TTL = 60 * 60;
 
+const BADGES = {
+  owner: { id: "owner", label: "Owner", color: "#111111" },
+  responsable_staff: { id: "responsable_staff", label: "Responsable Staff", color: "#ff7777" },
+  administrateur: { id: "administrateur", label: "Administrateur", color: "#ff5a36" },
+  moderateur: { id: "moderateur", label: "Modérateur", color: "#3b82f6" },
+  super_moderateur: { id: "super_moderateur", label: "Super-Modérateur", color: "#1d4ed8" },
+  helper: { id: "helper", label: "Helper", color: "#22c55e" },
+  s1: { id: "s1", label: "S1", color: "#9ca3af" },
+  og: { id: "og", label: "OG", color: "#b0b0b0" },
+  riche: { id: "riche", label: "Riche", color: "#facc15" }
+};
+
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -116,6 +128,21 @@ async function authenticatedAccount(request, env) {
     "SELECT accounts.id, accounts.email, accounts.username FROM sessions JOIN accounts ON accounts.id = sessions.account_id WHERE sessions.token_hash = ? AND sessions.revoked_at IS NULL AND sessions.expires_at > ? AND accounts.email_verified_at IS NOT NULL"
   ).bind(hash, now()).first();
 }
+
+async function authenticatedBadgeAdmin(request, env) {
+  const header = request.headers.get("Authorization") || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!token || token.length > 200) return null;
+  const row = await env.DB.prepare(
+    "SELECT token_hash FROM badge_admin_sessions WHERE token_hash = ? AND expires_at > ? AND revoked_at IS NULL"
+  ).bind(await sha256(token), now()).first();
+  return row ? { tokenHash: row.token_hash } : null;
+}
+async function requireBadgeAdmin(request, env, cors) {
+  const admin = await authenticatedBadgeAdmin(request, env);
+  return admin ? null : json({ ok: false, error: "Session administrateur expirée. Reconnecte-toi." }, 401, cors);
+}
+
 async function handle(request, env) {
   if (!env.DB) return json({ ok: false, error: "La base de données n'est pas reliée." }, 500);
   const url = new URL(request.url);
@@ -714,7 +741,7 @@ async function handle(request, env) {
       }
 
       const linked = await env.DB.prepare(
-        "SELECT minecraft_links.minecraft_uuid, minecraft_links.minecraft_username, minecraft_links.linked_at, accounts.username AS warcountry_username FROM minecraft_links JOIN accounts ON accounts.id = minecraft_links.account_id WHERE minecraft_links.minecraft_uuid = ?"
+        "SELECT minecraft_links.minecraft_uuid, minecraft_links.minecraft_username, minecraft_links.linked_at, accounts.username AS warcountry_username, account_badge_selection.badge_id AS selected_badge FROM minecraft_links JOIN accounts ON accounts.id = minecraft_links.account_id LEFT JOIN account_badge_selection ON account_badge_selection.account_id = accounts.id WHERE minecraft_links.minecraft_uuid = ?"
       ).bind(minecraftUuid).first();
 
       if (!linked) {
@@ -725,7 +752,8 @@ async function handle(request, env) {
         ok: true,
         linked: true,
         account: {
-          username: linked.warcountry_username
+          username: linked.warcountry_username,
+          badge: linked.selected_badge && BADGES[linked.selected_badge] ? BADGES[linked.selected_badge] : null
         },
         minecraft: {
           uuid: linked.minecraft_uuid,
@@ -929,6 +957,139 @@ async function handle(request, env) {
           .bind(deviceName, timestamp, existing.id, account.id).run();
       }
       return json({ ok: true, recognized: true, message: "Cet appareil est maintenant reconnu." }, 200, cors);
+    }
+
+
+    if (route === "/badges-admin-login" && request.method === "POST") {
+      const data = await readJson(request);
+      const password = String(data.password || "");
+      if (!env.BADGES_ADMIN_PASSWORD || String(env.BADGES_ADMIN_PASSWORD).length < 20) {
+        return json({ ok: false, error: "Le mot de passe administrateur des badges n'est pas configuré dans Cloudflare." }, 503, cors);
+      }
+      if (!await rateLimit(env, "badges-admin-login:" + clientIp(request), 5, 900)) {
+        return json({ ok: false, error: "Trop de tentatives. Réessaie dans 15 minutes." }, 429, cors);
+      }
+      if (!password || password.length > 256 ||
+          await sha256(password) !== await sha256(String(env.BADGES_ADMIN_PASSWORD))) {
+        return json({ ok: false, error: "Mot de passe incorrect." }, 401, cors);
+      }
+      const token = randomToken();
+      const timestamp = now();
+      await env.DB.prepare("INSERT INTO badge_admin_sessions (token_hash, expires_at, created_at) VALUES (?, ?, ?)")
+        .bind(await sha256(token), timestamp + 4 * 60 * 60, timestamp).run();
+      return json({ ok: true, token, expiresIn: 14400 }, 200, cors);
+    }
+
+    if (route === "/badges-admin-logout" && request.method === "POST") {
+      const header = request.headers.get("Authorization") || "";
+      const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+      if (token) await env.DB.prepare("UPDATE badge_admin_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL")
+        .bind(now(), await sha256(token)).run();
+      return json({ ok: true }, 200, cors);
+    }
+
+    if (route === "/badges-admin" && request.method === "GET") {
+      const denied = await requireBadgeAdmin(request, env, cors);
+      if (denied) return denied;
+      const query = String(url.searchParams.get("q") || "").trim().toLowerCase().slice(0, 40);
+      if (query.length < 2) return json({ ok: true, accounts: [] }, 200, cors);
+      const pattern = "%" + query.replace(/[%_]/g, "") + "%";
+      const rows = await env.DB.prepare(
+        "SELECT a.id, a.username, ml.minecraft_username FROM accounts a LEFT JOIN minecraft_links ml ON ml.account_id = a.id WHERE lower(a.username) LIKE ? OR lower(COALESCE(ml.minecraft_username, '')) LIKE ? ORDER BY a.username LIMIT 30"
+      ).bind(pattern, pattern).all();
+      const accounts = [];
+      for (const row of rows.results || []) {
+        const owned = await env.DB.prepare("SELECT badge_id FROM account_badges WHERE account_id = ? ORDER BY granted_at ASC")
+          .bind(row.id).all();
+        const selected = await env.DB.prepare("SELECT badge_id FROM account_badge_selection WHERE account_id = ?")
+          .bind(row.id).first();
+        accounts.push({
+          id: row.id,
+          username: row.username,
+          minecraftUsername: row.minecraft_username || null,
+          badges: (owned.results || []).map(item => BADGES[item.badge_id]).filter(Boolean),
+          selectedBadge: selected?.badge_id || "none"
+        });
+      }
+      return json({ ok: true, accounts }, 200, cors);
+    }
+
+    if (route === "/badges-admin-grant" && request.method === "POST") {
+      const denied = await requireBadgeAdmin(request, env, cors);
+      if (denied) return denied;
+      const data = await readJson(request);
+      const accountId = String(data.accountId || "");
+      const badgeId = String(data.badgeId || "");
+      if (!/^[0-9a-f-]{36}$/i.test(accountId) || !BADGES[badgeId]) {
+        return json({ ok: false, error: "Compte ou badge invalide." }, 400, cors);
+      }
+      const exists = await env.DB.prepare("SELECT id FROM accounts WHERE id = ?").bind(accountId).first();
+      if (!exists) return json({ ok: false, error: "Compte introuvable." }, 404, cors);
+      const timestamp = now();
+      await env.DB.prepare("INSERT INTO account_badges (account_id, badge_id, granted_at) VALUES (?, ?, ?) ON CONFLICT(account_id, badge_id) DO NOTHING")
+        .bind(accountId, badgeId, timestamp).run();
+      await env.DB.prepare("INSERT INTO account_badge_selection (account_id, badge_id, updated_at) VALUES (?, ?, ?) ON CONFLICT(account_id) DO NOTHING")
+        .bind(accountId, badgeId, timestamp).run();
+      return json({ ok: true, message: "Badge attribué." }, 200, cors);
+    }
+
+    if (route === "/badges-admin-revoke" && request.method === "POST") {
+      const denied = await requireBadgeAdmin(request, env, cors);
+      if (denied) return denied;
+      const data = await readJson(request);
+      const accountId = String(data.accountId || "");
+      const badgeId = String(data.badgeId || "");
+      if (!/^[0-9a-f-]{36}$/i.test(accountId) || !BADGES[badgeId]) {
+        return json({ ok: false, error: "Compte ou badge invalide." }, 400, cors);
+      }
+      await env.DB.prepare("DELETE FROM account_badges WHERE account_id = ? AND badge_id = ?")
+        .bind(accountId, badgeId).run();
+      const selected = await env.DB.prepare("SELECT badge_id FROM account_badge_selection WHERE account_id = ?")
+        .bind(accountId).first();
+      if (selected?.badge_id === badgeId) {
+        const next = await env.DB.prepare("SELECT badge_id FROM account_badges WHERE account_id = ? ORDER BY granted_at ASC LIMIT 1")
+          .bind(accountId).first();
+        if (next) {
+          await env.DB.prepare("UPDATE account_badge_selection SET badge_id = ?, updated_at = ? WHERE account_id = ?")
+            .bind(next.badge_id, now(), accountId).run();
+        } else {
+          await env.DB.prepare("DELETE FROM account_badge_selection WHERE account_id = ?").bind(accountId).run();
+        }
+      }
+      return json({ ok: true, message: "Badge retiré." }, 200, cors);
+    }
+
+    if (route === "/badges" && request.method === "GET") {
+      const account = await authenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: "Session expirée. Reconnecte-toi." }, 401, cors);
+      const owned = await env.DB.prepare("SELECT badge_id FROM account_badges WHERE account_id = ? ORDER BY granted_at ASC")
+        .bind(account.id).all();
+      const selected = await env.DB.prepare("SELECT badge_id FROM account_badge_selection WHERE account_id = ?")
+        .bind(account.id).first();
+      return json({
+        ok: true,
+        badges: (owned.results || []).map(item => BADGES[item.badge_id]).filter(Boolean),
+        selectedBadge: selected?.badge_id || "none",
+        catalog: Object.values(BADGES)
+      }, 200, cors);
+    }
+
+    if (route === "/badges-selection" && request.method === "PUT") {
+      const account = await authenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: "Session expirée. Reconnecte-toi." }, 401, cors);
+      const data = await readJson(request);
+      const badgeId = String(data.badgeId || "none");
+      if (badgeId !== "none" && !BADGES[badgeId]) return json({ ok: false, error: "Badge invalide." }, 400, cors);
+      if (badgeId !== "none") {
+        const owned = await env.DB.prepare("SELECT badge_id FROM account_badges WHERE account_id = ? AND badge_id = ?")
+          .bind(account.id, badgeId).first();
+        if (!owned) return json({ ok: false, error: "Tu ne possèdes pas ce badge." }, 403, cors);
+        await env.DB.prepare("INSERT INTO account_badge_selection (account_id, badge_id, updated_at) VALUES (?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET badge_id = excluded.badge_id, updated_at = excluded.updated_at")
+          .bind(account.id, badgeId, now()).run();
+      } else {
+        await env.DB.prepare("DELETE FROM account_badge_selection WHERE account_id = ?").bind(account.id).run();
+      }
+      return json({ ok: true, selectedBadge: badgeId, message: "Badge affiché mis à jour." }, 200, cors);
     }
 
     if (route === "/me" && request.method === "GET") {
