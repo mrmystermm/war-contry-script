@@ -34,6 +34,40 @@ public class WarContryAuthEvents {
         player.refreshDisplayName();
         player.refreshTabListName();
         loadMinecraftSkin(player);
+        loadMinecraftBadges(player);
+    }
+
+    private static void loadMinecraftBadges(ServerPlayer player) {
+        UUID playerId = player.getUUID();
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                return WarContryAuthAPI.getMinecraftBadges(playerId);
+            } catch (Exception exception) {
+                throw new RuntimeException(exception);
+            }
+        }).thenAccept(result -> player.server.execute(() -> {
+            if (player.isRemoved() || !result.has("ok") || !result.get("ok").getAsBoolean()) return;
+            try {
+                if (result.has("selected") && result.get("selected").isJsonObject()) {
+                    JsonObject badge = result.getAsJsonObject("selected");
+                    String id = badge.get("id").getAsString();
+                    String name = badge.get("name").getAsString();
+                    String hex = badge.get("color").getAsString().replace("#", "");
+                    int color = Integer.parseInt(hex, 16);
+                    WarContryAuthManager.setBadge(playerId, id, name, color);
+                } else {
+                    WarContryAuthManager.setBadge(playerId, "none", "", 0xFFFFFF);
+                }
+                player.refreshDisplayName();
+                player.refreshTabListName();
+                System.out.println("[War Contry Auth] Badge synchronisé pour " + player.getGameProfile().getName());
+            } catch (Exception exception) {
+                System.err.println("[War Contry Auth] Données de badge invalides : " + exception.getMessage());
+            }
+        })).exceptionally(error -> {
+            System.err.println("[War Contry Auth] Erreur de récupération du badge : " + error.getMessage());
+            return null;
+        });
     }
 
     private static void loadMinecraftSkin(ServerPlayer player) {
@@ -111,7 +145,7 @@ public class WarContryAuthEvents {
     public static void onPlayerNameFormat(PlayerEvent.NameFormat event) {
         String username = WarContryAuthManager.getWarContryUsername(event.getEntity().getUUID());
         if (username != null && !username.isBlank()) {
-            event.setDisplayname(Component.literal(username));
+            event.setDisplayname(WarContryAuthManager.formatPlayerName(event.getEntity().getUUID(), username));
         }
     }
 
@@ -119,7 +153,7 @@ public class WarContryAuthEvents {
     public static void onPlayerTabListNameFormat(PlayerEvent.TabListNameFormat event) {
         String username = WarContryAuthManager.getWarContryUsername(event.getEntity().getUUID());
         if (username != null && !username.isBlank()) {
-            event.setDisplayName(Component.literal(username));
+            event.setDisplayName(WarContryAuthManager.formatPlayerName(event.getEntity().getUUID(), username));
         }
     }
 

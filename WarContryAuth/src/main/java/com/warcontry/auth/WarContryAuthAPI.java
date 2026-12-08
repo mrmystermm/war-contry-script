@@ -200,6 +200,14 @@ public class WarContryAuthAPI {
         return postMinecraftRequest("/minecraft-authenticate-2fa", body);
     }
 
+    /** Récupère le badge public sélectionné par le compte lié. */
+    public static JsonObject getMinecraftBadges(UUID minecraftUuid)
+            throws IOException, InterruptedException {
+        JsonObject body = new JsonObject();
+        body.addProperty("minecraftUuid", minecraftUuid.toString());
+        return postMinecraftRequest("/minecraft-badges", body);
+    }
+
     /** Récupère les récompenses du calendrier réclamées sur le site. */
     public static JsonObject getCalendarClaims(UUID minecraftUuid)
             throws IOException, InterruptedException {
