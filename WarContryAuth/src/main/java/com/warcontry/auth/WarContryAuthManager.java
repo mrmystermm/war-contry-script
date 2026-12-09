@@ -73,8 +73,8 @@ public class WarContryAuthManager {
     public static Component formatPlayerName(UUID playerUuid, String username) {
         BadgeInfo badge = BADGES.get(playerUuid);
 
-        int usernameColor = badge == null ? 0xFFFFFF
-                : ("owner".equals(badge.id()) ? 0xFFFFFF : badge.color());
+        // Match every player name to the selected badge color, including Owner.
+        int usernameColor = badge == null ? 0xFFFFFF : badge.color();
 
         // Explicitly restore Minecraft's default font for the username.
         // Without this, the custom badge font can be inherited by appended text,
