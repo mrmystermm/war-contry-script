@@ -10,10 +10,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Replaces the original draw call for War Contry nameplates with two non-overlapping
- * draws: the badge prefix normally, then the username using Minecraft's native outline.
- */
 @Mixin(Font.class)
 public abstract class PlayerNameOutlineMixin {
     private static final ThreadLocal<Boolean> WARCOUNTRY_OUTLINE_ACTIVE =
@@ -39,31 +35,53 @@ public abstract class PlayerNameOutlineMixin {
     ) {
         if (WARCOUNTRY_OUTLINE_ACTIVE.get()) return;
 
-        final int[] count = {0};
-        final boolean[] hasBadge = {false};
-        final Style[] nameStyle = {null};
+        final int[] index = {0};
+        final int[] badgeIndex = {-1};
+        final int[] usernameStart = {-1};
+        final int[] usernameEnd = {-1};
+        final Style[] usernameStyle = {null};
 
-        text.accept((index, style, codePoint) -> {
-            if (count[0] == 0 && codePoint >= 0xE000 && codePoint <= 0xE008) {
-                hasBadge[0] = true;
+        // In chat, Minecraft wraps the display name in angle brackets:
+        // "<[badge] username> message". Therefore the badge is not always
+        // the first character of the rendered sequence.
+        text.accept((sourceIndex, style, codePoint) -> {
+            int current = index[0]++;
+            if (badgeIndex[0] < 0 && codePoint >= 0xE000 && codePoint <= 0xE008) {
+                badgeIndex[0] = current;
+                usernameStart[0] = current + 2; // badge glyph + separating space
+                return true;
             }
-            if (count[0] >= 2 && nameStyle[0] == null) {
-                nameStyle[0] = style;
+
+            if (usernameStart[0] >= 0 && usernameEnd[0] < 0) {
+                if (codePoint == '>') {
+                    usernameEnd[0] = current;
+                    return false;
+                }
+                if (current >= usernameStart[0] && usernameStyle[0] == null) {
+                    usernameStyle[0] = style;
+                }
             }
-            count[0]++;
             return true;
         });
 
-        if (!hasBadge[0] || count[0] <= 2 || nameStyle[0] == null) return;
+        if (badgeIndex[0] < 0 || usernameStart[0] < 0 || usernameStyle[0] == null) return;
 
-        FormattedCharSequence prefix = slice(text, 0, 2);
-        FormattedCharSequence username = slice(text, 2, count[0]);
+        int end = usernameEnd[0] >= 0 ? usernameEnd[0] : index[0];
+        if (end <= usernameStart[0]) return;
+
+        FormattedCharSequence before = slice(text, 0, usernameStart[0]);
+        FormattedCharSequence username = slice(text, usernameStart[0], end);
+        FormattedCharSequence after = usernameEnd[0] >= 0
+                ? slice(text, usernameEnd[0], index[0])
+                : sink -> true;
+
         Font font = (Font) (Object) this;
-        float usernameX = x + font.width(prefix);
+        float usernameX = x + font.width(before);
+        float afterX = usernameX + font.width(username);
 
-        int usernameColor = nameStyle[0].getColor() == null
+        int usernameColor = usernameStyle[0].getColor() == null
                 ? color
-                : nameStyle[0].getColor().getValue();
+                : usernameStyle[0].getColor().getValue();
         int red = (usernameColor >> 16) & 0xFF;
         int green = (usernameColor >> 8) & 0xFF;
         int blue = usernameColor & 0xFF;
@@ -72,19 +90,23 @@ public abstract class PlayerNameOutlineMixin {
 
         WARCOUNTRY_OUTLINE_ACTIVE.set(true);
         try {
-            // Draw the badge exactly once with its own custom font and texture.
-            font.drawInBatch(prefix, x, y, color, shadow, matrix, buffers,
-                    displayMode, backgroundColor, packedLight);
+            if (usernameStart[0] > 0) {
+                font.drawInBatch(before, x, y, color, shadow, matrix, buffers,
+                        displayMode, backgroundColor, packedLight);
+            }
 
-            // Minecraft's native outline renderer draws the glyph edge and its fill
-            // in one operation. The original full-name draw is cancelled below.
             font.drawInBatch8xOutline(username, usernameX, y, usernameColor,
                     outlineColor, matrix, buffers, packedLight);
+
+            if (usernameEnd[0] >= 0 && usernameEnd[0] < index[0]) {
+                font.drawInBatch(after, afterX, y, color, shadow, matrix, buffers,
+                        displayMode, backgroundColor, packedLight);
+            }
         } finally {
             WARCOUNTRY_OUTLINE_ACTIVE.remove();
         }
 
-        cir.setReturnValue(0);
+        cir.setReturnValue(font.width(text));
     }
 
     private static FormattedCharSequence slice(
