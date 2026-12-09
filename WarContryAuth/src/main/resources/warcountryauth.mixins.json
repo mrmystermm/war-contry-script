@@ -5,8 +5,7 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "warcountryauth.refmap.json",
   "client": [
-    "PlayerInfoMixin",
-    "PlayerNameOutlineMixin"
+    "PlayerInfoMixin"
   ],
   "injectors": {
     "defaultRequire": 1
