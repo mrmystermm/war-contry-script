@@ -55,7 +55,7 @@ public abstract class PlayerNameOutlineMixin {
             if (usernameStart[0] >= 0 && usernameEnd[0] < 0) {
                 if (codePoint == '>') {
                     usernameEnd[0] = current;
-                    return false;
+                    return true;
                 }
                 if (current >= usernameStart[0] && usernameStyle[0] == null) {
                     usernameStyle[0] = style;
